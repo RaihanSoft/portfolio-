@@ -54,26 +54,66 @@ export function Dock() {
   const ref = useRef(null);
   const downItem = useRef(null);
 
+  const base = useRef(null); // resting layout: { width, centers[] }
+  const frame = useRef(0);
+  const mouseX = useRef(null);
+
   // Bounce the icon when an app launches.
   useEffect(() => {
     const { id } = os.bounceEv;
     const b = id && ref.current.querySelector(`.dock-item[data-app="${id}"]`);
     if (!b || os.isPhone) return;
     b.classList.remove("bounce"); void b.offsetWidth; b.classList.add("bounce");
-    const t = setTimeout(() => b.classList.remove("bounce"), 700);
+    const t = setTimeout(() => b.classList.remove("bounce"), 750);
     return () => clearTimeout(t);
   }, [os.bounceEv]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Measure where every icon sits when nothing is magnified. Magnification is worked out
+  // from these resting positions, so growing icons never shift the maths under the cursor
+  // (that feedback is what made the old dock jitter).
+  useEffect(() => {
+    const measure = () => {
+      const dock = ref.current;
+      if (!dock || dock.classList.contains("magnify")) return;
+      base.current = {
+        width: dock.offsetWidth,
+        centers: items().map((it) => it.offsetLeft + it.offsetWidth / 2),
+      };
+    };
+    measure();
+    document.fonts?.ready.then(measure);
+    addEventListener("resize", measure);
+    return () => { removeEventListener("resize", measure); cancelAnimationFrame(frame.current); };
+  }, []);
+
   const items = () => [...ref.current.querySelectorAll(".dock-item")];
-  const onMouseMove = (e) => {
-    ref.current.classList.add("magnify");
-    items().forEach((it) => {
-      const r = it.getBoundingClientRect();
-      const d = Math.abs(e.clientX - (r.left + r.width / 2));
-      it.style.setProperty("--s", (1 + 0.55 * Math.max(0, 1 - d / 120)).toFixed(3));
+  const MAX = 1.75, RANGE = 150; // like macOS: ~1.75× at the cursor, fading out over ~3 icons
+  const apply = () => {
+    frame.current = 0;
+    const dock = ref.current, b = base.current;
+    if (!dock || !b || mouseX.current === null) return;
+    const r = dock.getBoundingClientRect();
+    // The dock stays centred, so its resting left edge is the centre minus half its resting width.
+    const x = mouseX.current - (r.left + r.width / 2 - b.width / 2);
+    items().forEach((it, i) => {
+      const d = Math.abs(x - b.centers[i]);
+      const s = d >= RANGE ? 1 : 1 + (MAX - 1) * (Math.cos((Math.PI * d) / RANGE) + 1) / 2;
+      it.style.setProperty("--s", s.toFixed(3));
     });
   };
-  const onMouseLeave = () => { ref.current.classList.remove("magnify"); items().forEach((it) => it.style.setProperty("--s", 1)); };
+  const onMouseMove = (e) => {
+    if (!base.current) return;
+    ref.current.classList.add("magnify");
+    mouseX.current = e.clientX;
+    if (!frame.current) frame.current = requestAnimationFrame(apply);
+  };
+  const onMouseLeave = () => {
+    mouseX.current = null;
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    ref.current.classList.remove("magnify");
+    items().forEach((it) => it.style.setProperty("--s", 1));
+  };
   // Icons resize under the cursor, so remember what was pressed in case the release lands elsewhere.
   const onClick = (e) => {
     const b = e.target.closest(".dock-item") || downItem.current;
@@ -90,7 +130,7 @@ export function Dock() {
       onPointerDown={(e) => { downItem.current = e.target.closest(".dock-item"); }} onClick={onClick}>
       {DOCK.map((id, i) => id === "|" ? <div key={i} className="dock-sep" /> : (
         <button key={id} className={"dock-item" + (running.has(id) ? " running" : "")} data-app={id} aria-label={APPS[id].name}>
-          <Svg html={iconHTML(id)} />
+          <span className="dock-icon" dangerouslySetInnerHTML={{ __html: iconHTML(id) }} />
           <span className="tip">{APPS[id].name}</span>
           <span className="dot" />
         </button>

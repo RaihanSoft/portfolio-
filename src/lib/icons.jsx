@@ -52,7 +52,7 @@ export function iconHTML(key) {
   const ic = ICONS[key];
   if (!ic) return "";
   if (ic.letter) return `<div class="app-icon" style="background:${ic.bg}"><span class="ai-letter">${esc(initial)}</span></div>`;
-  return `<div class="app-icon" style="background:${ic.bg}${key === "trash" ? ";box-shadow:none" : ""}">${ic.svg}</div>`;
+  return `<div class="app-icon${key === "trash" ? " bare" : ""}" style="background:${ic.bg}">${ic.svg}</div>`;
 }
 export const AppIcon = ({ id }) => <Svg html={iconHTML(id)} />;
 
