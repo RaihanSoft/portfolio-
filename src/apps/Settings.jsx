@@ -298,6 +298,8 @@ function MenuBarPane({ s }) {
       <Group title="Menu Bar Items">
         {t("batteryPct", "Show battery percentage")}
         {t("showBluetooth", "Show Bluetooth")}
+        <Row label="Show Display (brightness)"><Switch on={p.showDisplay !== false} onChange={(v) => os.setPref("showDisplay", v)} /></Row>
+        <Row label="Show Sound (volume)"><Switch on={p.showSound !== false} onChange={(v) => os.setPref("showSound", v)} /></Row>
       </Group>
     </>
   );

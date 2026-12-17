@@ -187,6 +187,19 @@ export function Videos() {
   const [res, setRes] = useState({ state: "idle", items: [], error: "" });
   const [trend, setTrend] = useState([]);
   const scroller = useRef(null);
+  const frame = useRef(null);
+  // The player follows the system volume (menu bar Sound, Control Centre), like macOS.
+  const syncVolume = () => {
+    const w = frame.current?.contentWindow, v = Math.round((+os.prefs.volume || 0) * 100);
+    if (!w) return;
+    const cmd = (func, args = []) => w.postMessage(JSON.stringify({ event: "command", func, args }), "*");
+    if (v <= 0) cmd("mute"); else { cmd("unMute"); cmd("setVolume", [v]); }
+  };
+  useEffect(() => {
+    syncVolume();
+    const t = setTimeout(syncVolume, 1200); // again once the player is ready
+    return () => clearTimeout(t);
+  }, [os.prefs.volume, playing?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const featured = (SITE.videos || []).filter((v) => v && v.id);
   useBack(playing ? "Videos" : sent ? "Videos" : "Home", () => {
     if (playing) { setPlaying(null); return true; }
@@ -228,7 +241,7 @@ export function Videos() {
       <div className={"vd-player" + (upNext.length ? " with-next" : "")}>
         <div className="vd-main">
           <div className="vd-frame">
-            <iframe key={playing.id} src={`https://www.youtube-nocookie.com/embed/${playing.id}?autoplay=1&rel=0&modestbranding=1`} title={playing.title}
+            <iframe key={playing.id} ref={frame} onLoad={syncVolume} src={`https://www.youtube-nocookie.com/embed/${playing.id}?autoplay=1&rel=0&modestbranding=1&enablejsapi=1&origin=${encodeURIComponent(location.origin)}`} title={playing.title}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen />
           </div>
           <div className="vd-meta">

@@ -25,8 +25,28 @@ export const DEFAULT_PREFS = {
   accent: "#0a84ff", reduceTransparency: false,
   dockSize: 50, magnify: true, magnifyAmount: 1.75, dockAutohide: false, dockIndicators: true, desktopIcons: true,
   clock24: false, clockSeconds: false, showDate: true, showWeekday: true, batteryPct: false, showBluetooth: false,
-  wifi: true, bluetooth: true, nightShift: false, volume: 0.6, startupChime: true, winEffect: "genie", wifiNet: "Home", lowPower: false,
+  wifi: true, bluetooth: true, nightShift: false, volume: 0.6, volPrev: 0.6, showSound: true, showDisplay: true, startupChime: true, winEffect: "genie", wifiNet: "Home", lowPower: false,
 };
+
+/** The short "pop" macOS plays when you change the volume, played at the new level. */
+let popCtx = null;
+export function playPop(volume = 0.6) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || volume <= 0) return;
+    popCtx = popCtx || new AC();
+    const ctx = popCtx, now = ctx.currentTime;
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(880, now);
+    o.frequency.exponentialRampToValueAtTime(520, now + 0.09);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.22 * volume, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    o.connect(g); g.connect(ctx.destination);
+    o.start(now); o.stop(now + 0.16);
+  } catch { /* audio not available */ }
+}
 
 /** A soft major-chord "chime" made with Web Audio (no sound file needed). */
 export function playChime(volume = 0.6) {

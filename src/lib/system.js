@@ -60,3 +60,14 @@ export function batteryStatus(b) {
   if (b.charging) return b.level >= 1 ? "Fully charged" : fmtDuration(b.chargingTime) ? `${fmtDuration(b.chargingTime)} until full` : "Charging";
   return fmtDuration(b.dischargingTime) ? `${fmtDuration(b.dischargingTime)} remaining` : "On battery power";
 }
+
+/** Speaker with 0–3 sound waves for the volume level (a slash when muted). */
+export function volumeGlyph(v = 0.6) {
+  const waves = v <= 0 ? 0 : v < 0.34 ? 1 : v < 0.67 ? 2 : 3;
+  const arcs = ["M13.2 7.6a3.4 3.4 0 0 1 0 4.8", "M15.4 5.4a6.5 6.5 0 0 1 0 9.2", "M17.6 3.2a9.6 9.6 0 0 1 0 13.6"];
+  return `<svg viewBox="0 0 20 20" fill="none"><path d="M3 7.6h2.6L9.6 4.2v11.6L5.6 12.4H3z" fill="currentColor"/>${
+    v <= 0 ? '<path d="M13 7.5l5 5m0-5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>'
+      : arcs.map((d, i) => `<path d="${d}" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" opacity="${i < waves ? 1 : 0.28}"/>`).join("")}</svg>`;
+}
+/** A filled sun: the menu bar's Display (brightness) icon. */
+export const BRIGHT_GLYPH = '<svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="3.6" fill="currentColor"/><path d="M10 1.8v2.2M10 16v2.2M1.8 10H4M16 10h2.2M4.2 4.2l1.6 1.6M14.2 14.2l1.6 1.6M4.2 15.8l1.6-1.6M14.2 5.8l1.6-1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';

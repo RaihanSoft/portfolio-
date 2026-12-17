@@ -2,10 +2,10 @@ import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { APPS, short } from "../apps/meta";
 import { SVG, Svg, WALLS, initial } from "../lib/icons";
 import { shortTime, useClock } from "../lib/util";
-import { useOS } from "./OS";
+import { playChime, playPop, useOS } from "./OS";
 import { installMode, usePWA } from "../lib/pwa";
 import { arrange, tile } from "../lib/tiling";
-import { LOCK_GLYPH, NETWORKS, batteryGlyph, batteryStatus, useBattery, wifiGlyph } from "../lib/system";
+import { BRIGHT_GLYPH, LOCK_GLYPH, NETWORKS, batteryGlyph, batteryStatus, useBattery, volumeGlyph, wifiGlyph } from "../lib/system";
 
 const MB = 28;
 const LEFT = [
@@ -106,7 +106,7 @@ export default function MenuBar() {
     const r = btn.getBoundingClientRect();
     os.setNc(false);
     if (key === "control") os.setMenu({ key, x: r.right - 320, y: MB + 4, cc: true });
-    else if (key === "wifi" || key === "battery") os.setMenu({ key, x: r.right - 290, y: MB + 4, panel: key });
+    else if (["wifi", "battery", "sound", "display"].includes(key)) os.setMenu({ key, x: r.right - 290, y: MB + 4, panel: key });
     else os.setMenu({ key, x: r.left, y: MB + 2, items: getItems(key) });
   };
   const btnProps = (key) => ({
@@ -136,6 +136,8 @@ export default function MenuBar() {
       <div className="mb-right">
         {os.focusMode && <span className="mb-icon mb-hide" title="Focus is on"><Svg html={SVG.focus} /></span>}
         {p.showBluetooth && <span className={"mb-icon mb-hide" + (p.bluetooth ? "" : " off")} title="Bluetooth"><Svg html={SVG.bt} /></span>}
+        {p.showDisplay !== false && <button className={cls("display", "mb-icon mb-hide")} aria-label={"Display brightness " + Math.round(os.bright * 100) + "%"} title="Display" {...btnProps("display")}><Svg html={BRIGHT_GLYPH} /></button>}
+        {p.showSound !== false && <button className={cls("sound", "mb-icon mb-hide")} aria-label={p.volume > 0 ? "Volume " + Math.round(p.volume * 100) + "%" : "Sound muted"} title="Sound" {...btnProps("sound")}><Svg html={volumeGlyph(p.volume)} /></button>}
         <button className={cls("battery", "mb-icon mb-hide mb-batt")} aria-label={batt.supported ? `Battery ${pct}%` : "Battery"} title={batt.supported ? `Battery: ${pct}%` : "Battery"} {...btnProps("battery")}>
           {p.batteryPct && batt.supported && <span className="pct">{pct}%</span>}<Svg html={batteryGlyph(batt.level, batt.charging, p.lowPower)} />
         </button>
@@ -171,7 +173,7 @@ export function Menu() {
   if (!m) return null;
   return (
     <div ref={ref} id="menu" className={"menu" + (m.cc ? " cc" : "") + (m.panel ? " mp " + m.panel : "")} style={{ left: 0, top: 0 }}>
-      {m.cc ? <ControlCentre /> : m.panel === "wifi" ? <WifiMenu /> : m.panel === "battery" ? <BatteryMenu /> : m.items.map((it, i) => it.sep ? <div key={i} className="sep" /> : (
+      {m.cc ? <ControlCentre /> : m.panel === "wifi" ? <WifiMenu /> : m.panel === "battery" ? <BatteryMenu /> : m.panel === "sound" ? <SoundMenu /> : m.panel === "display" ? <DisplayMenu /> : m.items.map((it, i) => it.sep ? <div key={i} className="sep" /> : (
         <button key={i} className={"mi" + (it.disabled ? " disabled" : "")} onClick={() => { if (it.disabled) return; os.setMenu(null); it.act && it.act(); }}>
           <span>{it.check !== undefined && <span className="ck">{it.check ? "✓" : ""}</span>}{it.label}</span>
           {it.sc && <span className="sc">{it.sc}</span>}
@@ -214,6 +216,61 @@ function WifiMenu() {
       ) : <div className="mp-note">Wi-Fi is turned off. Search, Videos and Spotify need it.</div>}
       <div className="sep" />
       <button className="mi" onClick={() => { os.setMenu(null); os.open("settings", "wifi"); }}><span>Wi-Fi Settings…</span></button>
+    </>
+  );
+}
+
+/** A slider row like macOS: an icon (that can be a button) and the slider. */
+function SliderRow({ icon, onIcon, iconLabel, value, min = 0, max = 100, label, onChange, onDone }) {
+  return (
+    <div className="mp-slider">
+      {onIcon ? <button className="mp-sl-ic" aria-label={iconLabel} onClick={onIcon}><Svg html={icon} /></button> : <span className="mp-sl-ic"><Svg html={icon} /></span>}
+      <input className="cc-slider" type="range" min={min} max={max} value={value} aria-label={label}
+        onChange={(e) => onChange(+e.target.value)} onPointerUp={onDone} onKeyUp={onDone} />
+    </div>
+  );
+}
+
+/** Volume for the whole system: the startup chime, feedback sounds and videos playing in Videos. */
+export function useVolume() {
+  const os = useOS(), p = os.prefs;
+  const v = Math.max(0, Math.min(1, +p.volume || 0));
+  const set = (x) => { os.setPref("volume", Math.round(x * 100) / 100); if (x > 0) os.setPref("volPrev", x); };
+  const toggleMute = () => { const n = v > 0 ? 0 : p.volPrev || 0.5; os.setPref("volume", n); playPop(n); };
+  return { v, set, toggleMute, pop: () => playPop(+os.prefs.volume) };
+}
+
+/** The Sound menu: output volume (with a little pop like macOS), mute, output device. */
+function SoundMenu() {
+  const os = useOS(), p = os.prefs;
+  const vol = useVolume();
+  return (
+    <>
+      <div className="mp-head"><b>Sound</b><span className="dim">{vol.v > 0 ? Math.round(vol.v * 100) + "%" : "Muted"}</span></div>
+      <SliderRow icon={volumeGlyph(vol.v)} onIcon={vol.toggleMute} iconLabel={vol.v > 0 ? "Mute" : "Unmute"} label="Output volume"
+        value={Math.round(vol.v * 100)} onChange={(x) => vol.set(x / 100)} onDone={() => playPop(vol.v)} />
+      <div className="mp-label">Output</div>
+      <div className="mp-net on mp-dev"><span className="mp-ic"><Svg html={volumeGlyph(0.9)} /></span><span className="mp-name">Portfolio Speakers</span></div>
+      <div className="sep" />
+      <div className="mp-row"><span>Play sound on startup</span><MiniSwitch on={!!p.startupChime} label="Play sound on startup" onChange={(x) => { os.setPref("startupChime", x); if (x) playChime(vol.v); }} /></div>
+      <div className="sep" />
+      <button className="mi" onClick={() => { os.setMenu(null); os.open("settings", "sound"); }}><span>Sound Settings…</span></button>
+    </>
+  );
+}
+
+/** The Display menu: brightness, Night Shift and Dark Mode. */
+function DisplayMenu() {
+  const os = useOS(), p = os.prefs;
+  return (
+    <>
+      <div className="mp-head"><b>Display</b><span className="dim">{Math.round(os.bright * 100)}%</span></div>
+      <SliderRow icon={BRIGHT_GLYPH} label="Brightness" min={40} value={Math.round(os.bright * 100)} onChange={(x) => os.setBright(x / 100)} />
+      <div className="sep" />
+      <div className="mp-row"><span>Night Shift<small>Warmer colours, easier on the eyes</small></span><MiniSwitch on={!!p.nightShift} label="Night Shift" onChange={(x) => os.setPref("nightShift", x)} /></div>
+      <div className="mp-row"><span>Dark Mode</span><MiniSwitch on={os.isDark} label="Dark Mode" onChange={() => os.toggleDark()} /></div>
+      <div className="sep" />
+      <button className="mi" onClick={() => { os.setMenu(null); os.open("settings", "displays"); }}><span>Displays Settings…</span></button>
     </>
   );
 }
@@ -264,6 +321,11 @@ function ControlCentre() {
       <div className="cc-tile">
         <div className="cc-label">Display</div>
         <input className="cc-slider" type="range" min="40" max="100" value={Math.round(os.bright * 100)} aria-label="Brightness" onChange={(e) => os.setBright(e.target.value / 100)} />
+      </div>
+      <div className="cc-tile">
+        <div className="cc-label">Sound</div>
+        <input className="cc-slider" type="range" min="0" max="100" value={Math.round((+os.prefs.volume || 0) * 100)} aria-label="Volume"
+          onChange={(e) => { const x = e.target.value / 100; os.setPref("volume", x); if (x > 0) os.setPref("volPrev", x); }} onPointerUp={() => playPop(+os.prefs.volume)} />
       </div>
       <div className="cc-tile">
         <div className="cc-label">Wallpaper</div>
