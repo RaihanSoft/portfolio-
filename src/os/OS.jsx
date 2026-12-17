@@ -89,6 +89,7 @@ export function OSProvider({ children }) {
 
   /* ---------- overlays & panels */
   const [phase, setPhase] = useState(initialPhase); // boot | lock | sleep | desk
+  const [installAsk, setInstallAsk] = useState(null); // true = show the Install message now (from the menu)
   const enteredRef = useRef(false);
   const [menu, setMenu] = useState(null); // { key, x, y, items } or { key: "control", x, y, cc: true }
   const [nc, setNc] = useState(false);
@@ -214,6 +215,7 @@ export function OSProvider({ children }) {
     isPhone, wins, activeId, bounceEv,
     open, focus, close, remove, minimize, restore, restoreAll,
     theme, setTheme, isDark, toggleDark, wall, setWall, nextWall, bright, setBright, focusMode, setFocusMode, toggleFull,
+    installAsk, setInstallAsk,
     phase, setPhase, showLock, unlock, sleep, restart,
     menu, setMenu, nc, setNc, spot, setSpot, toastMsg, setToastMsg, toast, copyEmail,
     launchpad, setLaunchpad, prefs, setPref,

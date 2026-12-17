@@ -3,6 +3,7 @@ import { APPS, short } from "../apps/meta";
 import { SVG, Svg, WALLS, initial } from "../lib/icons";
 import { shortTime, useClock } from "../lib/util";
 import { useOS } from "./OS";
+import { installMode, usePWA } from "../lib/pwa";
 import { LOCK_GLYPH, NETWORKS, batteryGlyph, batteryStatus, useBattery, wifiGlyph } from "../lib/system";
 
 const MB = 28;
@@ -16,6 +17,7 @@ function useMenuItems() {
   const w = os.activeId;
   const appName = w ? APPS[w].name : "Finder";
   const openWins = os.wins.filter((x) => !x.closing);
+  const canInstall = !!installMode(usePWA());
   return (key) => {
     switch (key) {
       case "brand": return [
@@ -23,6 +25,7 @@ function useMenuItems() {
         { sep: 1 },
         { label: "System Settings…", act: () => os.open("settings") },
         { label: "Spotlight Search", sc: "⌘K", act: () => os.setSpot(true) },
+        ...(canInstall ? [{ label: "Install App…", act: () => os.setInstallAsk(true) }] : []),
         { sep: 1 },
         { label: "Sleep", act: os.sleep },
         { label: "Restart…", act: os.restart },

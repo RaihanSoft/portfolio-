@@ -2,6 +2,7 @@ import { OSProvider, useOS } from "./os/OS";
 import MenuBar, { Menu } from "./os/MenuBar";
 import Window from "./os/Window";
 import { DesktopWidgets } from "./os/Widgets";
+import InstallPrompt from "./os/InstallPrompt";
 import { DesktopIcons, Dock, Launchpad, NotificationCentre, Overlays, PhoneHome, Spotlight, Toast, Wallpaper } from "./os/Desktop";
 
 function Computer() {
@@ -18,6 +19,7 @@ function Computer() {
       </div>
       <Dock />
       <Launchpad />
+      <InstallPrompt />
       <Menu />
       <NotificationCentre />
       <Spotlight />

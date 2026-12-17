@@ -54,6 +54,23 @@ function restoreState(clone, snap) {
   for (const [i, t, l] of snap.scrolls) if (all[i]) { all[i].scrollTop = t; all[i].scrollLeft = l; }
 }
 
+/**
+ * CSS matrix3d mapping the rectangle (0,0)–(w,h) onto the trapezoid with top edge
+ * (x0,y0)–(x1,y0) and bottom edge (x3,y2)–(x2,y2): a projective (perspective) transform,
+ * which is what lets a straight strip follow both sides of a curve exactly.
+ */
+function quadMatrix(w, h, x0, y0, x1, x2, x3, y2) {
+  const top = Math.max(0.01, x1 - x0), bottom = Math.max(0.01, x2 - x3);
+  x1 = x0 + top; x2 = x3 + bottom;
+  // Square-to-quad homography (Heckbert). With horizontal top and bottom edges only the
+  // vertical perspective term (q) is non-zero.
+  const q = (top - bottom) / bottom;
+  const a = x1 - x0, b = x3 - x0 + q * x3, c = x0;
+  const d = 0, e = y2 - y0 + q * y2, f = y0;
+  const n = (v) => (Math.abs(v) < 1e-9 ? 0 : +v.toFixed(6));
+  return `matrix3d(${n(a / w)},${n(d / w)},0,0,${n(b / h)},${n(e / h)},0,${n(q / h)},0,0,1,0,${n(c)},${n(f)},0,1)`;
+}
+
 export function genie(el, target, { reverse = false, duration = 600 } = {}) {
   return new Promise((resolve) => {
     const r = el.getBoundingClientRect();
@@ -88,54 +105,61 @@ export function genie(el, target, { reverse = false, duration = 600 } = {}) {
     document.body.appendChild(layer);
     strips.forEach((s) => restoreState(s.firstChild, snap));
 
-    // The funnel: full window width at the window's top, the icon's width at the icon.
+    // The funnel: full window width at the window's top, narrowing to the icon's width at the icon.
     const tCx = target.left + target.width / 2;
     const tHalf = Math.max(6, target.width * 0.42);
     const tL = tCx - tHalf, tR = tCx + tHalf;
-    const yT = Math.max(target.top, r.top + 40);       // where the funnel narrows to the icon
-    const yEnd = Math.max(target.top + target.height * 0.6, yT + 1); // where the window disappears
+    const yT = Math.max(target.top, r.top + 40);                       // where the funnel reaches the icon
+    const yEnd = Math.max(target.top + target.height * 0.6, yT + 1);   // where the window disappears into it
     const span = yT - r.top;
+    const stretchBy = Math.max(0, yT - r.bottom);                      // how far the bottom edge is pulled down
     const travel = yEnd - r.top;
 
-    const draw = (p) => {
-      const bend = ease(clamp(p / 0.5));             // the sides curve in first…
-      const slide = ease(clamp((p - 0.12) / 0.88));  // …and, overlapping, the window pours into the icon
-      const dy = slide * travel;
-      const edges = (y) => {
-        const f = bend * (0.5 - 0.5 * Math.cos(Math.PI * clamp((y - r.top) / span)));
-        return [r.left + (tL - r.left) * f, r.right + (tR - r.right) * f];
-      };
+    // The shape at progress p (0 = the window, 1 = inside the icon), as one transform + opacity per strip.
+    //  1. bend + stretch: the sides curve into the funnel and the bottom edge is pulled down to the icon,
+    //     so from the first frame the window is visibly connected to its dock icon (as on macOS);
+    //  2. slide (overlapping): the whole stretched window pours through the funnel into the icon.
+    const edges = (y, bend) => {
+      const f = bend * (0.5 - 0.5 * Math.cos(Math.PI * clamp((y - r.top) / span)));
+      return [r.left + (tL - r.left) * f, r.right + (tR - r.right) * f];
+    };
+    const shapeAt = (p) => {
+      const bend = ease(clamp(p / 0.42));
+      const stretch = ease(clamp(p / 0.5));
+      const dy = ease(clamp((p - 0.14) / 0.86)) * travel;
+      const Y = (u) => r.top + u * H + stretch * stretchBy * u * u + dy; // screen y of a point u (0–1) down the window
+      const out = [];
       for (let i = 0; i < N; i++) {
-        const y = r.top + i * h + dy;
-        const s = strips[i].style;
-        if (y >= yEnd) { s.visibility = "hidden"; continue; }
-        s.visibility = "";
-        // Edges at the strip's top and bottom: width comes from the middle, and the strip is
-        // skewed along the funnel's slope so neighbouring strips meet without visible steps.
-        const [Lt, Rt] = edges(y), [Lb, Rb] = edges(y + h);
-        const Lm = (Lt + Lb) / 2, Rm = (Rt + Rb) / 2;
-        const shift = (Lb - Lt + Rb - Rt) / 2;
-        const x = Lm - shift / 2;
-        s.transform = `translate3d(${(x - r.left).toFixed(2)}px,${dy.toFixed(2)}px,0) skewX(${Math.atan2(shift, h).toFixed(4)}rad) scaleX(${Math.max(0.001, (Rm - Lm) / W).toFixed(4)})`;
+        const yt = Y(i / N), yb = Y((i + 1) / N), hs = Math.max(0.01, yb - yt);
+        const [Lt, Rt] = edges(yt, bend), [Lb, Rb] = edges(yb, bend);
+        // Map the strip onto the exact trapezoid of its slice of the funnel, so neighbouring strips
+        // share their corners and both edges of the window stay one continuous curve.
+        const ox = r.left, oy = r.top + i * h;
+        out.push({
+          transform: quadMatrix(W, h, Lt - ox, yt - oy, Rt - ox, Rb - ox, Lb - ox, yb - oy),
+          opacity: clamp((yEnd - yt) / hs).toFixed(3), // fade out (not pop) where it enters the icon
+        });
       }
-      layer.style.opacity = String(1 - ease(clamp((p - 0.78) / 0.22)) * 0.75);
+      return { strips: out, layer: (1 - ease(clamp((p - 0.8) / 0.2)) * 0.7).toFixed(3) };
     };
 
-    draw(reverse ? 1 : 0);
-    // Building the strips costs a frame or two; start the clock only once they are on screen,
-    // otherwise the first visible frame would already be part-way through and look like a jump.
-    let start = null, warm = 0;
-    const frame = (now) => {
-      if (start === null) {
-        if (++warm < 2) { requestAnimationFrame(frame); return; }
-        start = now;
-      }
-      const t = clamp((now - start) / duration);
-      draw(reverse ? 1 - t : t);
-      if (t < 1) requestAnimationFrame(frame);
-      else { resolve(); layer.remove(); }
-    };
-    requestAnimationFrame(frame);
+    // Precompute the whole path and hand it to the browser as Web Animations of transform and
+    // opacity only: they run on the compositor (GPU), so the motion stays fluid even while React
+    // is busy rendering the app that is opening. The first keyframe is applied straight away
+    // (fill: both) and the clock starts on the first painted frame, so nothing jumps.
+    const K = 48;
+    const frames = strips.map(() => []), layerFrames = [];
+    for (let k = 0; k <= K; k++) {
+      const t = k / K, f = shapeAt(reverse ? 1 - t : t);
+      f.strips.forEach((st, i) => frames[i].push({ offset: t, transform: st.transform, opacity: st.opacity }));
+      layerFrames.push({ offset: t, opacity: f.layer });
+    }
+    const finish = () => { resolve(); layer.remove(); };
+    if (typeof layer.animate !== "function") { setTimeout(finish, 0); return; }
+    const timing = { duration, easing: "linear", fill: "both" };
+    const anims = strips.map((st, i) => st.animate(frames[i], timing));
+    anims.push(layer.animate(layerFrames, timing));
+    Promise.all(anims.map((x) => x.finished)).then(finish, finish);
   });
 }
 
