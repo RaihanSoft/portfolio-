@@ -45,9 +45,40 @@ export function DesktopIcons() {
   const [sel, setSel] = useState(-1);
   const [meta, setMetaState] = useState(loadDesk);
   const [renaming, setRenaming] = useState(null);
-  const [drag, setDrag] = useState(null); // { i, dx, dy }
+  const [dragging, setDragging] = useState(-1);
+  const [ghost, setGhost] = useState(null); // the slot a dragged icon will land in
+  const els = useRef([]);
+  const flip = useRef(null);
+  const setMenuNull = () => os.setMenu(null);
+  useLayoutEffect(() => {
+    const f = flip.current, el = f && els.current[f.i];
+    if (!el) return;
+    flip.current = null;
+    el.style.transition = "none";
+    el.style.transform = `translate3d(${f.x}px, ${f.y}px, 0) scale(1.06)`;
+    el.getBoundingClientRect(); // apply that start point before animating
+    el.style.transition = "transform .32s cubic-bezier(.2,.85,.25,1)";
+    el.style.transform = "";
+    const done = () => { el.style.transition = ""; el.removeEventListener("transitionend", done); };
+    el.addEventListener("transitionend", done);
+    setTimeout(done, 400);
+  });
   const [, setVw] = useState(0);
   const justDragged = useRef(false);
+  const wasSel = useRef(false); // was the icon already selected when it was pressed?
+  const renameT = useRef(0);
+  // Like a Mac: with an icon selected, Return (or F2) renames it.
+  useEffect(() => {
+    const key = (e) => {
+      if (sel < 0 || renaming != null || (e.key !== "Enter" && e.key !== "F2")) return;
+      const t = document.activeElement;
+      if (t && t !== document.body) return; // a focused icon handles its own keys
+      e.preventDefault();
+      setRenaming(sel);
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, [sel, renaming]);
   const setMeta = (fn) => setMetaState((m) => { const n = typeof fn === "function" ? fn(m) : fn; store.set("desk", n); return n; });
 
   useEffect(() => {
@@ -78,38 +109,64 @@ export function DesktopIcons() {
 
   const nameOf = (d) => meta[keyOf(d)]?.name || d.label;
   const isFolder = (d) => d.icon === FOLDER;
-  const iconOf = (d) => { const c = meta[keyOf(d)]?.color; return isFolder(d) && c ? folderIcon(c) : d.icon; };
+  const iconOf = (d) => { const c = meta[keyOf(d)]?.color; return isFolder(d) ? folderIcon(c || os.prefs.folderColor) : d.icon; };
   const patch = (d, v) => setMeta((m) => ({ ...m, [keyOf(d)]: { ...m[keyOf(d)], ...v } }));
 
-  /* drag an icon anywhere; it snaps to the grid, and swaps with an icon already there */
+  /*
+   * Drag an icon anywhere. The icon follows the pointer on every animation frame (no re-render), a faint slot shows
+   * where it will land, and on release it glides from where it was dropped into that slot. An icon already in the
+   * slot swaps places with it.
+   */
+  const targetCell = (left, top) => {
+    const maxCol = Math.max(0, Math.floor((innerWidth - EDGE * 2) / CELL_W) - 1);
+    return {
+      col: Math.max(0, Math.min(maxCol, Math.round((innerWidth - EDGE - CELL_W - left) / CELL_W))),
+      row: Math.max(0, Math.min(rows - 1, Math.round((top - deskTop()) / CELL_H))),
+    };
+  };
   const onPointerDown = (e, i) => {
     notePress(e);
+    wasSel.current = sel === i;
     if (e.button !== 0 || renaming === i) return;
-    const sx = e.clientX, sy = e.clientY;
-    let moved = false;
-    const move = (m) => {
-      const dx = m.clientX - sx, dy = m.clientY - sy;
-      if (!moved && Math.hypot(dx, dy) < 5) return;
-      moved = true;
-      setDrag({ i, dx, dy });
+    const el = els.current[i];
+    if (!el) return;
+    const sx = e.clientX, sy = e.clientY, from = cellPos(cells[i]);
+    let moved = false, raf = 0, dx = 0, dy = 0, slot = null;
+    const paint = () => {
+      raf = 0;
+      el.style.transform = `translate3d(${dx}px, ${dy}px, 0) scale(1.06)`;
+      const c = targetCell(from.left + dx, from.top + dy);
+      if (!slot || slot.col !== c.col || slot.row !== c.row) { slot = c; setGhost(c); }
     };
-    const up = (m) => {
+    const move = (m) => {
+      dx = m.clientX - sx; dy = m.clientY - sy;
+      if (!moved) {
+        if (Math.hypot(dx, dy) < 4) return;
+        moved = true;
+        el.style.transition = "none";
+        setDragging(i);
+        setMenuNull();
+      }
+      if (!raf) raf = requestAnimationFrame(paint);
+    };
+    const up = () => {
       removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+      cancelAnimationFrame(raf);
       if (!moved) return;
       justDragged.current = true;
       setTimeout(() => { justDragged.current = false; }, 0);
-      const from = cellPos(cells[i]);
-      const left = from.left + (m.clientX - sx), top = from.top + (m.clientY - sy);
-      const maxCol = Math.max(0, Math.floor((innerWidth - EDGE * 2) / CELL_W) - 1);
-      const col = Math.max(0, Math.min(maxCol, Math.round((innerWidth - EDGE - CELL_W - left) / CELL_W)));
-      const row = Math.max(0, Math.min(rows - 1, Math.round((top - deskTop()) / CELL_H)));
+      const { col, row } = targetCell(from.left + dx, from.top + dy);
+      const to = cellPos({ col, row });
+      // after React moves the icon to its new slot, start it where it was dropped and let it glide in
+      flip.current = { i, x: from.left + dx - to.left, y: from.top + dy - to.top };
       const other = cells.findIndex((c, j) => j !== i && c.col === col && c.row === row);
       setMeta((mm) => {
         const n = { ...mm, [keyOf(DESK[i])]: { ...mm[keyOf(DESK[i])], col, row } };
         if (other >= 0) n[keyOf(DESK[other])] = { ...mm[keyOf(DESK[other])], ...cells[i] };
         return n;
       });
-      setDrag(null);
+      setDragging(-1);
+      setGhost(null);
       setSel(i);
     };
     addEventListener("pointermove", move);
@@ -137,6 +194,7 @@ export function DesktopIcons() {
           ],
         },
         { sep: 1 },
+        ...(isFolder(d) ? [{ label: "Colour All Folders…", act: () => os.open("settings", "appearance") }] : []),
         { label: "Reset Name & Colour", disabled: !m.name && !m.color, act: () => patch(d, { name: undefined, color: undefined }) },
         { label: "Clean Up", act: () => dispatchEvent(new Event("pos:desk-clean-up")) },
       ],
@@ -145,13 +203,20 @@ export function DesktopIcons() {
 
   return (
     <div id="desk-icons">
+      {ghost && <div className="desk-ghost" style={cellPos(ghost)} />}
       {DESK.map((d, i) => {
-        const p = cellPos(cells[i]), m = meta[keyOf(d)] || {}, dragging = drag?.i === i;
+        const p = cellPos(cells[i]), m = meta[keyOf(d)] || {}, isDragging = dragging === i;
         return (
-          <button key={keyOf(d)} className={"desk-icon" + (sel === i ? " sel" : "") + (dragging ? " dragging" : "")}
-            style={{ left: p.left, top: p.top, transform: dragging ? `translate(${drag.dx}px, ${drag.dy}px)` : undefined }}
+          <button key={keyOf(d)} className={"desk-icon" + (sel === i ? " sel" : "") + (isDragging ? " dragging" : "")}
+            ref={(n) => { els.current[i] = n; }} style={{ left: p.left, top: p.top }}
             onPointerDown={(e) => onPointerDown(e, i)} onContextMenu={(e) => onContextMenu(e, i)}
-            {...openProps(() => { if (justDragged.current || renaming === i) return; setSel(-1); os.open(...d.open); }, () => { if (!justDragged.current) setSel(i); })}>
+            {...openProps(() => { clearTimeout(renameT.current); if (justDragged.current || renaming === i) return; setSel(-1); os.open(...d.open); }, () => { if (!justDragged.current) setSel(i); })}
+            onKeyDown={(e) => {
+              if (renaming === i) return;
+              // like Finder: Return renames, Cmd/Ctrl+O or Cmd/Ctrl+Down opens
+              if (e.key === "Enter" || e.key === "F2") { e.preventDefault(); e.stopPropagation(); setSel(i); setRenaming(i); }
+              else if ((e.metaKey || e.ctrlKey) && (e.key === "o" || e.key === "O" || e.key === "ArrowDown")) { e.preventDefault(); e.stopPropagation(); setSel(-1); os.open(...d.open); }
+            }}>
             <div className="di-img" dangerouslySetInnerHTML={{ __html: iconOf(d) }} />
             {renaming === i ? (
               <input className="di-rename" autoFocus defaultValue={nameOf(d)} aria-label="New name"
@@ -164,7 +229,11 @@ export function DesktopIcons() {
                 }}
                 onBlur={(e) => { const v = e.target.value.trim(); patch(d, { name: v && v !== d.label ? v : undefined }); setRenaming(null); }} />
             ) : (
-              <span className="di-label">{m.color && !isFolder(d) && <i className="di-tag" style={{ background: ITEM_COLORS[m.color]?.dot }} />}{nameOf(d)}</span>
+              <span className="di-label" onClick={() => {
+                // click the name of an already-selected icon, then wait (no double-click) = rename, like Finder
+                clearTimeout(renameT.current);
+                if (wasSel.current && !justDragged.current) renameT.current = setTimeout(() => setRenaming(i), 550);
+              }}>{m.color && !isFolder(d) && <i className="di-tag" style={{ background: ITEM_COLORS[m.color]?.dot }} />}{nameOf(d)}</span>
             )}
           </button>
         );
@@ -537,7 +606,7 @@ export function Spotlight() {
     ...Object.entries(APPS).filter(([k]) => k !== "about" && os.isInstalled(k)).map(([k, a]) => ({ group: "Applications", label: a.name, icon: iconHTML(k), go: () => os.open(k) })),
     ...notes.map((n, i) => ({ group: "Notes", label: n.title.replace(/^\W+\s*/u, ""), sub: "Notes", icon: iconHTML("notes"), go: () => os.open("notes", i), text: htmlToText(n.html) })),
     ...projects.map((p, i) => ({ group: "Projects", label: p.title, sub: p.category, icon: iconHTML("photos"), go: () => os.open("photos", i), text: p.summary })),
-    ...experience.map((x, i) => ({ group: "Experience", label: `${x.role} · ${x.company}`, sub: x.period, icon: `<div style="width:100%;height:100%">${FOLDER}</div>`, go: () => os.open("finder", "exp:" + i), text: x.bullets.join(" ") })),
+    ...experience.map((x, i) => ({ group: "Experience", label: `${x.role} · ${x.company}`, sub: x.period, icon: `<div style="width:100%;height:100%">${folderIcon(os.prefs.folderColor)}</div>`, go: () => os.open("finder", "exp:" + i), text: x.bullets.join(" ") })),
     ...links.map((l) => ({ group: "Links", label: l.name, sub: "Open in new tab", icon: letterIconHTML(l.name), go: () => window.open(l.url, "_blank", "noopener") })),
     { group: "Actions", label: "Toggle Dark Mode", icon: iconHTML("settings"), go: os.toggleDark },
     { group: "Actions", label: "Copy Email Address", icon: iconHTML("mail"), go: os.copyEmail },

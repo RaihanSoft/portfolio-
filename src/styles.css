@@ -1208,3 +1208,14 @@ body.solid .level-hud { backdrop-filter: none; -webkit-backdrop-filter: none; ba
 .mp-stats b { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
 .mp-stats b.q3 { color: #30d158; } .mp-stats b.q2 { color: #ff9f0a; } .mp-stats b.q1, .mp-stats b.q0 { color: #ff453a; }
 .set-note { font-size: 12px; color: var(--text-2); padding: 2px 4px 10px; line-height: 1.45; }
+.desk-icon.dragging { opacity: .92; will-change: transform; }
+.desk-icon.dragging .di-label { background: var(--accent, #0a84ff); color: #fff; text-shadow: none; }
+.desk-ghost {
+  position: absolute; width: 92px; height: 104px; border-radius: 10px; pointer-events: none;
+  background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.28);
+  transition: left .16s ease-out, top .16s ease-out;
+}
+.folder-preview { display: flex; gap: 22px; padding: 4px 16px 14px; }
+.folder-preview span { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 11px; color: var(--text-2); }
+.folder-preview i { width: 46px; height: 38px; display: block; }
+.folder-preview svg { width: 100%; height: 100%; display: block; }

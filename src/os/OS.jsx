@@ -25,7 +25,7 @@ export const DEFAULT_PREFS = {
   accent: "#0a84ff", reduceTransparency: false,
   dockSize: 50, magnify: true, magnifyAmount: 1.75, dockAutohide: false, dockIndicators: true, desktopIcons: true,
   clock24: false, clockSeconds: false, showDate: true, showWeekday: true, batteryPct: false, showBluetooth: false,
-  wifi: true, bluetooth: true, nightShift: false, volume: 0.6, volPrev: 0.6, showSound: true, showDisplay: true, startupChime: true, winEffect: "genie", wifiNet: "Home", lowPower: false,
+  wifi: true, folderColor: "blue", bluetooth: true, nightShift: false, volume: 0.6, volPrev: 0.6, showSound: true, showDisplay: true, startupChime: true, winEffect: "genie", wifiNet: "Home", lowPower: false,
 };
 
 /** The short "pop" macOS plays when you change the volume, played at the new level. */

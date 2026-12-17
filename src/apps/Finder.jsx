@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { APPS, DESK, GAMES, experience, notes, projects, short, user } from "./meta";
-import { FOLDER, SVG, Svg, coverBg, docIcon, iconHTML } from "../lib/icons";
+import { SVG, Svg, coverBg, docIcon, folderIcon, iconHTML } from "../lib/icons";
 import { openProps, useIsPhone } from "../lib/util";
 import { useOS } from "../os/OS";
 import { useBack } from "../os/Window";
@@ -70,7 +70,7 @@ export default function Finder({ arg, nonce }) {
   } else if (sec === "experience") {
     title = "Experience";
     crumbs.push(title);
-    body = <Grid key={state} items={experience.map((x, i) => ({ label: x.company, sub: x.period, icon: FOLDER, open: () => go("experience:" + i) }))} />;
+    body = <Grid key={state} items={experience.map((x, i) => ({ label: x.company, sub: x.period, icon: folderIcon(os.prefs.folderColor), open: () => go("experience:" + i) }))} />;
   } else if (sec === "projects") {
     title = "Projects";
     crumbs.push(title);

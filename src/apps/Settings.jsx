@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import SITE from "../content";
 import { experience, notes, projects, short } from "./meta";
-import { SVG, Svg, WALLS, avatarStyle, avatarText } from "../lib/icons";
+import { ITEM_COLORS, SVG, Svg, WALLS, avatarStyle, avatarText, folderIcon } from "../lib/icons";
 import { useClock, useIsPhone } from "../lib/util";
 import { playChime, useOS } from "../os/OS";
 import { WidgetsPane } from "../os/Widgets";
@@ -228,7 +228,7 @@ function AppearancePane({ s }) {
   const os = useOS(), p = os.prefs;
   return (
     <>
-      <Hero s={s} title="Appearance" text="Choose light or dark, and the accent colour used for buttons, selections and highlights." />
+      <Hero s={s} title="Appearance" text="Choose light or dark, the accent colour used for buttons, selections and highlights, and the colour of your folders." />
       <Group>
         <div className="appear">
           {LOOKS.map(([k, label, bg]) => (
@@ -242,6 +242,12 @@ function AppearancePane({ s }) {
             {ACCENTS.map(([n, c]) => <button key={c} title={n} aria-label={n} className={p.accent === c ? "on" : ""} style={{ background: c }} onClick={() => os.setPref("accent", c)} />)}
           </span>
         </Row>
+        <Row label="Folder colour" sub="Every folder on the desktop and in Finder. Right-click a folder to give just that one its own colour.">
+          <span className="accents folders">
+            {Object.entries(ITEM_COLORS).map(([k, c]) => <button key={k} title={c.name} aria-label={c.name + " folders"} className={(p.folderColor || "blue") === k ? "on" : ""} style={{ background: c.dot }} onClick={() => os.setPref("folderColor", k)} />)}
+          </span>
+        </Row>
+        <div className="folder-preview" aria-hidden="true">{["Projects", "Experience", "Games"].map((n) => <span key={n}><i dangerouslySetInnerHTML={{ __html: folderIcon(p.folderColor) }} />{n}</span>)}</div>
         <Row label="Reduce transparency" sub="Use solid backgrounds instead of frosted glass"><Switch on={p.reduceTransparency} onChange={(v) => os.setPref("reduceTransparency", v)} /></Row>
       </Group>
     </>
