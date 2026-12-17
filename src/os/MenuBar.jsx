@@ -271,6 +271,8 @@ function useWheelLevels() {
         value = Math.max(0.4, Math.min(1, Math.round((o.bright + delta) * 20) / 20));
         o.setBright(value);
       }
+      // Inside Control Centre or the Sound/Display menu the slider already shows the level, so no pop-up there.
+      if (el.closest(".menu")) { setHud((h) => h && { ...h, on: false }); return; }
       setHud({ kind, value, on: true });
       clearTimeout(hideT);
       hideT = setTimeout(() => setHud((h) => h && { ...h, on: false }), 1400);
