@@ -5,7 +5,7 @@ import { SVG, Svg, WALLS, avatarStyle, avatarText } from "../lib/icons";
 import { useClock, useIsPhone } from "../lib/util";
 import { playChime, useOS } from "../os/OS";
 import { WidgetsPane } from "../os/Widgets";
-import { LOCK_GLYPH, NETWORKS, batteryGlyph, batteryStatus, useBattery, wifiGlyph } from "../lib/system";
+import { batteryGlyph, batteryStatus, useBattery, useNetwork, wifiGlyph } from "../lib/system";
 import { useBack } from "../os/Window";
 import { BUILD, LOCAL, checkForUpdate, installUpdate, shortSha } from "../lib/update";
 
@@ -66,29 +66,34 @@ function reset() {
 /* ---------- panes */
 function WifiPane({ s }) {
   const os = useOS(), p = os.prefs;
-  const [joining, setJoining] = useState(null);
-  const current = NETWORKS.find((n) => n.name === (p.wifiNet || "Home")) || NETWORKS[0];
-  const join = (n) => { setJoining(n.name); setTimeout(() => { setJoining(null); os.setPref("wifiNet", n.name); }, 900); };
-  const glyphs = (n) => <span className="net-glyphs">{n.secure && <span className="lk"><Svg html={LOCK_GLYPH} /></span>}<Svg html={wifiGlyph(n.strength)} /></span>;
+  const net = useNetwork(true);
+  const status = !net.online ? "Not connected" : net.latency === undefined ? "Checking…" : net.reachable ? "Connected" : "Connected, but the internet can't be reached";
   return (
     <>
-      <Hero s={s} title="Wi-Fi" text="Set up Wi-Fi to connect the portfolio to the internet. Videos, Spotify and web search need it.">
-        <Switch on={p.wifi} label="Wi-Fi" onChange={(v) => os.setPref("wifi", v)} />
+      <Hero s={s} title="Wi-Fi" text="Your device's real connection. Videos, Spotify and web search need it. Turning this off takes only the portfolio offline.">
+        <Switch on={p.wifi} label="Use network in the portfolio" onChange={(v) => os.setPref("wifi", v)} />
       </Hero>
       {p.wifi ? (
         <>
           <Group>
-            <Row label={<span className="net"><span className="net-ok">✓</span>{current.name}</span>} sub="Connected">{glyphs(current)}</Row>
+            <Row label={<span className="net">{net.reachable && <span className="net-ok">✓</span>}{net.online ? net.kind : "Offline"}</span>} sub={status}>
+              <span className="net-glyphs"><Svg html={wifiGlyph(Math.max(1, net.bars))} /></span>
+            </Row>
           </Group>
-          <Group title="Other Networks">
-            {NETWORKS.filter((n) => n.name !== current.name).map((n) => (
-              <Row key={n.name} label={n.name} sub={n.secure ? "Secure" : "Open network"}>
-                {glyphs(n)}{joining === n.name ? <span className="spin" /> : <button className="btn ghost small" disabled={!!joining} onClick={() => join(n)}>Connect</button>}
-              </Row>
-            ))}
+          <Group title="Details">
+            <Row label="Signal quality">{net.quality}</Row>
+            <Row label="Latency" sub="Measured now, and again every 15 seconds">{net.testing && net.latency == null ? <span className="spin" /> : net.latency != null ? net.latency + " ms" : "—"}</Row>
+            {net.downlink != null && <Row label="Download speed" sub="Your browser's estimate">{net.downlink} Mbps</Row>}
+            {net.rtt != null && <Row label="Round trip" sub="Your browser's estimate">{net.rtt} ms</Row>}
+            {net.effectiveType && <Row label="Connection class">{net.effectiveType.toUpperCase()}</Row>}
+            {net.detailed && <Row label="Data Saver">{net.saveData ? "On" : "Off"}</Row>}
+            <Row label="Test connection" sub="Pings the internet three times">
+              <button className="btn ghost small" disabled={net.testing} onClick={net.retest}>{net.testing ? "Testing…" : "Test Now"}</button>
+            </Row>
           </Group>
+          <div className="set-note">Browsers don't share the names of Wi-Fi networks, so the network name and nearby networks can't be shown.</div>
         </>
-      ) : <div className="set-empty">Wi-Fi is turned off.</div>}
+      ) : <div className="set-empty">Network is off for the portfolio.</div>}
     </>
   );
 }

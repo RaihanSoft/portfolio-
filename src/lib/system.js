@@ -1,13 +1,4 @@
-import { useEffect, useState } from "react";
-
-/** The pretend Wi-Fi networks shown in the menu bar and in Settings. */
-export const NETWORKS = [
-  { name: "Home", secure: true, strength: 3 },
-  { name: "Studio 5G", secure: true, strength: 3 },
-  { name: "Coffee House", secure: false, strength: 2 },
-  { name: "Neighbour-Guest", secure: true, strength: 1 },
-  { name: "Library Free Wi-Fi", secure: false, strength: 2 },
-];
+import { useEffect, useRef, useState } from "react";
 
 /** Wi-Fi glyph with 1–3 bars lit. */
 export function wifiGlyph(strength = 3) {
@@ -71,3 +62,61 @@ export function volumeGlyph(v = 0.6) {
 }
 /** A filled sun: the menu bar's Display (brightness) icon. */
 export const BRIGHT_GLYPH = '<svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="10" r="3.6" fill="currentColor"/><path d="M10 1.8v2.2M10 16v2.2M1.8 10H4M16 10h2.2M4.2 4.2l1.6 1.6M14.2 14.2l1.6 1.6M4.2 15.8l1.6-1.6M14.2 5.8l1.6-1.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+
+/* ---------------------------------------------------------------- real network */
+// Browsers don't reveal Wi-Fi network names or nearby networks, but they do report whether the device is online
+// and (in Chromium) an estimate of the link: type, speed and round-trip time. Latency is measured for real.
+const conn = () => navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+const readNet = () => {
+  const c = conn();
+  return { online: navigator.onLine, type: c?.type, effectiveType: c?.effectiveType, downlink: c?.downlink, rtt: c?.rtt, saveData: !!c?.saveData, detailed: !!c };
+};
+/** Time one tiny request to a public connectivity-check endpoint (no data is sent). */
+async function pingOnce() {
+  const t = performance.now();
+  await fetch("https://www.gstatic.com/generate_204?_=" + Date.now(), { mode: "no-cors", cache: "no-store" });
+  return performance.now() - t;
+}
+/** Median of a few pings in ms, or null when the internet can't be reached. */
+export async function measureLatency(n = 3) {
+  const times = [];
+  for (let i = 0; i < n; i++) { try { times.push(await pingOnce()); } catch { return null; } }
+  times.sort((x, y) => x - y);
+  return Math.round(times[Math.floor(times.length / 2)]);
+}
+/**
+ * The device's live connection. With measure=true it also pings (now and every 15 s) to get a real latency
+ * and to notice "connected to Wi-Fi but no internet".
+ */
+export function useNetwork(measure = false) {
+  const [net, setNet] = useState(readNet);
+  const [ping, setPing] = useState({ ms: undefined, at: 0, testing: false });
+  const alive = useRef(true);
+  const test = async () => {
+    if (!navigator.onLine) { setPing({ ms: null, at: Date.now(), testing: false }); return; }
+    setPing((p) => ({ ...p, testing: true }));
+    const ms = await measureLatency();
+    if (alive.current) setPing({ ms, at: Date.now(), testing: false });
+  };
+  useEffect(() => {
+    alive.current = true;
+    const up = () => { setNet(readNet()); if (measure) test(); };
+    const c = conn();
+    addEventListener("online", up); addEventListener("offline", up); c?.addEventListener?.("change", up);
+    let t;
+    if (measure) { test(); t = setInterval(test, 15000); }
+    return () => { alive.current = false; removeEventListener("online", up); removeEventListener("offline", up); c?.removeEventListener?.("change", up); clearInterval(t); };
+  }, [measure]);
+  const reachable = net.online && ping.ms !== null;
+  return { ...net, reachable, latency: ping.ms, testing: ping.testing, retest: test, ...netInfo(net, ping.ms) };
+}
+/** Signal bars (0–3), a friendly connection name and a quality word, from what the browser reports. */
+function netInfo(n, ms) {
+  if (!n.online || ms === null) return { bars: 0, kind: n.online ? "No internet" : "Offline", quality: "Offline" };
+  const kind = { wifi: "Wi-Fi", ethernet: "Ethernet", cellular: "Mobile Data", bluetooth: "Bluetooth", wimax: "WiMAX" }[n.type] || "Internet";
+  const rtt = ms ?? n.rtt;
+  let bars = 3;
+  if (n.effectiveType === "slow-2g" || n.effectiveType === "2g" || rtt > 600) bars = 1;
+  else if (n.effectiveType === "3g" || rtt > 250 || (n.downlink != null && n.downlink < 2)) bars = 2;
+  return { bars, kind, quality: ["Offline", "Weak", "Good", "Excellent"][bars] };
+}

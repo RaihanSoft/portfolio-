@@ -67,6 +67,22 @@ export function iconHTML(key) {
 export const AppIcon = ({ id }) => <Svg html={iconHTML(id)} />;
 
 export const FOLDER = '<svg viewBox="0 0 60 50"><path d="M3 8a4 4 0 0 1 4-4h14l5 5h27a4 4 0 0 1 4 4v3H3z" fill="#4ea6ec"/><rect x="3" y="13" width="54" height="34" rx="4" fill="#74bdf6"/><rect x="3" y="13" width="54" height="2.5" fill="#a9d7fb" opacity=".7"/></svg>';
+/** Colours a desktop item can be given (like macOS tags): [tab, body, highlight] for folders, dot for files. */
+export const ITEM_COLORS = {
+  red: { name: "Red", dot: "#ff5f57", folder: ["#e5484d", "#f2727a", "#f8a5aa"] },
+  orange: { name: "Orange", dot: "#ff9f0a", folder: ["#ec7f2c", "#f6a05a", "#fbc59a"] },
+  yellow: { name: "Yellow", dot: "#ffd60a", folder: ["#e2ad0e", "#f5cb3f", "#fae28c"] },
+  green: { name: "Green", dot: "#30d158", folder: ["#2aa653", "#4fc576", "#93dfa9"] },
+  blue: { name: "Blue", dot: "#0a84ff", folder: ["#4ea6ec", "#74bdf6", "#a9d7fb"] },
+  purple: { name: "Purple", dot: "#bf5af2", folder: ["#8b5cf6", "#a78bfa", "#c9b6fc"] },
+  pink: { name: "Pink", dot: "#ff375f", folder: ["#dc4f95", "#ee7cb4", "#f6b0d2"] },
+  gray: { name: "Gray", dot: "#98989d", folder: ["#7c7c84", "#9d9da5", "#c8c8ce"] },
+};
+/** A folder icon in one of ITEM_COLORS (blue is the standard folder). */
+export const folderIcon = (color) => {
+  const [tab, body, hi] = (ITEM_COLORS[color] || ITEM_COLORS.blue).folder;
+  return `<svg viewBox="0 0 60 50"><path d="M3 8a4 4 0 0 1 4-4h14l5 5h27a4 4 0 0 1 4 4v3H3z" fill="${tab}"/><rect x="3" y="13" width="54" height="34" rx="4" fill="${body}"/><rect x="3" y="13" width="54" height="2.5" fill="${hi}" opacity=".7"/></svg>`;
+};
 export const docIcon = (label, color) =>
   `<svg viewBox="0 0 48 60"><path d="M4 2h28l12 12v42a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z" fill="#fff" stroke="#c7c7cc"/><path d="M32 2v12h12" fill="#ececf0" stroke="#c7c7cc"/><path d="M9 20h22M9 25h26M9 30h18" stroke="#d1d1d6" stroke-width="2"/><rect x="8" y="38" width="24" height="11" rx="2" fill="${color}"/><text x="20" y="46.3" font-size="7.5" font-weight="700" fill="#fff" text-anchor="middle" font-family="Inter,Arial,sans-serif">${esc(label)}</text></svg>`;
 

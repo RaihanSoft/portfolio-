@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import SITE from "../content";
 import { APPS, DESK, DOCK, links, notes, projects, experience } from "../apps/meta";
-import { FOLDER, SVG, Svg, WALLS, avatarStyle, avatarText, iconHTML, initial, letterIconHTML } from "../lib/icons";
-import { htmlToText, isRealRightClick, notePress, openProps, shortTime, useClock } from "../lib/util";
+import { FOLDER, ITEM_COLORS, SVG, Svg, WALLS, folderIcon, avatarStyle, avatarText, iconHTML, initial, letterIconHTML } from "../lib/icons";
+import { htmlToText, isRealRightClick, notePress, openProps, shortTime, store, useClock } from "../lib/util";
 import { PROTECTED, playChime, useOS } from "./OS";
 import { PhoneWidgets } from "./Widgets";
 
@@ -18,6 +18,7 @@ export function Wallpaper() {
         { sep: 1 },
         { label: "Change Wallpaper…", act: () => os.open("settings", "wallpaper") },
         { label: "Edit Widgets…", act: () => dispatchEvent(new Event("pos:edit-widgets")) },
+        { label: "Clean Up", act: () => dispatchEvent(new Event("pos:desk-clean-up")) },
         { label: os.isDark ? "Light Mode" : "Dark Mode", act: os.toggleDark },
         { sep: 1 },
         { label: "Open in Terminal", act: () => os.open("terminal") },
@@ -30,23 +31,144 @@ export function Wallpaper() {
 }
 
 /* ---------------------------------------------------------------- desktop icons */
+// Icons sit on a grid counted from the top-right corner (like macOS), so they stay put when the window resizes.
+const CELL_W = 100, CELL_H = 112, EDGE = 14;
+const deskTop = () => (parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--mb-h")) || 28) + EDGE;
+const cellPos = (c) => ({ left: innerWidth - EDGE - CELL_W * (c.col + 1), top: deskTop() + CELL_H * c.row });
+const maxRows = () => Math.max(1, Math.floor((innerHeight - deskTop() - 90) / CELL_H));
+const keyOf = (d) => d.label; // stable id for each desktop item
+/** Saved per item: { col, row, color, name } */
+const loadDesk = () => store.get("desk", {});
+
 export function DesktopIcons() {
   const os = useOS();
   const [sel, setSel] = useState(-1);
+  const [meta, setMetaState] = useState(loadDesk);
+  const [renaming, setRenaming] = useState(null);
+  const [drag, setDrag] = useState(null); // { i, dx, dy }
+  const [, setVw] = useState(0);
+  const justDragged = useRef(false);
+  const setMeta = (fn) => setMetaState((m) => { const n = typeof fn === "function" ? fn(m) : fn; store.set("desk", n); return n; });
+
   useEffect(() => {
     const clear = (e) => { if (!e.target.closest(".desk-icon")) setSel(-1); };
+    const resize = () => setVw(innerWidth + innerHeight);
+    const cleanUp = () => setMeta((m) => Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { ...v, col: undefined, row: undefined }])));
     document.addEventListener("pointerdown", clear);
-    return () => document.removeEventListener("pointerdown", clear);
+    addEventListener("resize", resize);
+    addEventListener("pos:desk-clean-up", cleanUp);
+    return () => { document.removeEventListener("pointerdown", clear); removeEventListener("resize", resize); removeEventListener("pos:desk-clean-up", cleanUp); };
   }, []);
   if (!os.prefs.desktopIcons) return null;
+
+  // Where each item is: its saved cell, or the next free one going down the right-hand column.
+  const rows = maxRows();
+  const cells = [];
+  const taken = new Set();
+  DESK.forEach((d) => { const m = meta[keyOf(d)]; if (m && m.col != null) taken.add(m.col + ":" + Math.min(m.row, rows - 1)); });
+  let next = 0;
+  DESK.forEach((d, i) => {
+    const m = meta[keyOf(d)];
+    if (m && m.col != null) { cells[i] = { col: m.col, row: Math.min(m.row, rows - 1) }; return; }
+    while (taken.has(Math.floor(next / rows) + ":" + (next % rows))) next++;
+    cells[i] = { col: Math.floor(next / rows), row: next % rows };
+    taken.add(cells[i].col + ":" + cells[i].row);
+    next++;
+  });
+
+  const nameOf = (d) => meta[keyOf(d)]?.name || d.label;
+  const isFolder = (d) => d.icon === FOLDER;
+  const iconOf = (d) => { const c = meta[keyOf(d)]?.color; return isFolder(d) && c ? folderIcon(c) : d.icon; };
+  const patch = (d, v) => setMeta((m) => ({ ...m, [keyOf(d)]: { ...m[keyOf(d)], ...v } }));
+
+  /* drag an icon anywhere; it snaps to the grid, and swaps with an icon already there */
+  const onPointerDown = (e, i) => {
+    notePress(e);
+    if (e.button !== 0 || renaming === i) return;
+    const sx = e.clientX, sy = e.clientY;
+    let moved = false;
+    const move = (m) => {
+      const dx = m.clientX - sx, dy = m.clientY - sy;
+      if (!moved && Math.hypot(dx, dy) < 5) return;
+      moved = true;
+      setDrag({ i, dx, dy });
+    };
+    const up = (m) => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up); removeEventListener("pointercancel", up);
+      if (!moved) return;
+      justDragged.current = true;
+      setTimeout(() => { justDragged.current = false; }, 0);
+      const from = cellPos(cells[i]);
+      const left = from.left + (m.clientX - sx), top = from.top + (m.clientY - sy);
+      const maxCol = Math.max(0, Math.floor((innerWidth - EDGE * 2) / CELL_W) - 1);
+      const col = Math.max(0, Math.min(maxCol, Math.round((innerWidth - EDGE - CELL_W - left) / CELL_W)));
+      const row = Math.max(0, Math.min(rows - 1, Math.round((top - deskTop()) / CELL_H)));
+      const other = cells.findIndex((c, j) => j !== i && c.col === col && c.row === row);
+      setMeta((mm) => {
+        const n = { ...mm, [keyOf(DESK[i])]: { ...mm[keyOf(DESK[i])], col, row } };
+        if (other >= 0) n[keyOf(DESK[other])] = { ...mm[keyOf(DESK[other])], ...cells[i] };
+        return n;
+      });
+      setDrag(null);
+      setSel(i);
+    };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+    addEventListener("pointercancel", up);
+  };
+
+  const onContextMenu = (e, i) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isRealRightClick()) return;
+    const d = DESK[i], m = meta[keyOf(d)] || {};
+    setSel(i);
+    os.setMenu({
+      key: "ctx", x: e.clientX, y: e.clientY,
+      items: [
+        { label: "Open", act: () => os.open(...d.open) },
+        { sep: 1 },
+        { label: "Rename", act: () => setRenaming(i) },
+        { label: isFolder(d) ? "Folder Colour:" : "Tags:", disabled: true },
+        {
+          swatches: [
+            ...Object.entries(ITEM_COLORS).map(([k, c]) => ({ key: k, color: c.dot, label: c.name, on: m.color === k, act: () => patch(d, { color: m.color === k ? undefined : k }) })),
+            { key: "none", none: true, color: "transparent", label: "No colour", on: !m.color, act: () => patch(d, { color: undefined }) },
+          ],
+        },
+        { sep: 1 },
+        { label: "Reset Name & Colour", disabled: !m.name && !m.color, act: () => patch(d, { name: undefined, color: undefined }) },
+        { label: "Clean Up", act: () => dispatchEvent(new Event("pos:desk-clean-up")) },
+      ],
+    });
+  };
+
   return (
     <div id="desk-icons">
-      {DESK.map((d, i) => (
-        <button key={i} className={"desk-icon" + (sel === i ? " sel" : "")} {...openProps(() => { setSel(-1); os.open(...d.open); }, () => setSel(i))}>
-          <div className="di-img" dangerouslySetInnerHTML={{ __html: d.icon }} />
-          <span className="di-label">{d.label}</span>
-        </button>
-      ))}
+      {DESK.map((d, i) => {
+        const p = cellPos(cells[i]), m = meta[keyOf(d)] || {}, dragging = drag?.i === i;
+        return (
+          <button key={keyOf(d)} className={"desk-icon" + (sel === i ? " sel" : "") + (dragging ? " dragging" : "")}
+            style={{ left: p.left, top: p.top, transform: dragging ? `translate(${drag.dx}px, ${drag.dy}px)` : undefined }}
+            onPointerDown={(e) => onPointerDown(e, i)} onContextMenu={(e) => onContextMenu(e, i)}
+            {...openProps(() => { if (justDragged.current || renaming === i) return; setSel(-1); os.open(...d.open); }, () => { if (!justDragged.current) setSel(i); })}>
+            <div className="di-img" dangerouslySetInnerHTML={{ __html: iconOf(d) }} />
+            {renaming === i ? (
+              <input className="di-rename" autoFocus defaultValue={nameOf(d)} aria-label="New name"
+                onFocus={(e) => { const v = e.target.value, dot = v.lastIndexOf("."); e.target.setSelectionRange(0, dot > 0 && !isFolder(d) ? dot : v.length); }}
+                onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
+                onKeyDown={(e) => {
+                  e.stopPropagation();
+                  if (e.key === "Enter") { const v = e.target.value.trim(); patch(d, { name: v && v !== d.label ? v : undefined }); setRenaming(null); }
+                  if (e.key === "Escape") setRenaming(null);
+                }}
+                onBlur={(e) => { const v = e.target.value.trim(); patch(d, { name: v && v !== d.label ? v : undefined }); setRenaming(null); }} />
+            ) : (
+              <span className="di-label">{m.color && !isFolder(d) && <i className="di-tag" style={{ background: ITEM_COLORS[m.color]?.dot }} />}{nameOf(d)}</span>
+            )}
+          </button>
+        );
+      })}
     </div>
   );
 }

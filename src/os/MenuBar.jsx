@@ -6,7 +6,7 @@ import { shortTime, useClock } from "../lib/util";
 import { playChime, playPop, useOS } from "./OS";
 import { installMode, usePWA } from "../lib/pwa";
 import { arrange, tile } from "../lib/tiling";
-import { BRIGHT_GLYPH, LOCK_GLYPH, NETWORKS, batteryGlyph, batteryStatus, useBattery, volumeGlyph, wifiGlyph } from "../lib/system";
+import { BRIGHT_GLYPH, batteryGlyph, batteryStatus, useBattery, useNetwork, volumeGlyph, wifiGlyph } from "../lib/system";
 
 const MB = 28;
 const LEFT = [
@@ -120,6 +120,8 @@ export default function MenuBar() {
   const appOpen = os.isPhone && os.wins.some((w) => !w.min && !w.closing);
   const p = os.prefs;
   const batt = useBattery();
+  const net = useNetwork();
+  const wifiTitle = !p.wifi ? "Network: Off" : net.online ? `${net.kind}: Connected` : "Not connected to the internet";
   const pct = Math.round(batt.level * 100);
   const time = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", ...(p.clockSeconds ? { second: "2-digit" } : {}), hour12: !p.clock24 });
   const clock = [p.showWeekday && now.toLocaleDateString(undefined, { weekday: "short" }), p.showDate && now.toLocaleDateString(undefined, { day: "numeric", month: "short" })]
@@ -143,7 +145,7 @@ export default function MenuBar() {
         <button className={cls("battery", "mb-icon mb-hide mb-batt")} aria-label={batt.supported ? `Battery ${pct}%` : "Battery"} title={batt.supported ? `Battery: ${pct}%` : "Battery"} {...btnProps("battery")}>
           {p.batteryPct && batt.supported && <span className="pct">{pct}%</span>}<Svg html={batteryGlyph(batt.level, batt.charging, p.lowPower)} />
         </button>
-        <button className={cls("wifi", "mb-icon" + (p.wifi ? "" : " off"))} aria-label={p.wifi ? `Wi-Fi: ${p.wifiNet || "Home"}` : "Wi-Fi: Off"} title={p.wifi ? `Wi-Fi: ${p.wifiNet || "Home"}` : "Wi-Fi: Off"} {...btnProps("wifi")}><Svg html={SVG.wifi} /></button>
+        <button className={cls("wifi", "mb-icon" + (p.wifi && net.online ? "" : " off"))} aria-label={wifiTitle} title={wifiTitle} {...btnProps("wifi")}><Svg html={net.online ? wifiGlyph(Math.max(1, net.bars)) : SVG.wifi} /></button>
         <button className="mb-item mb-icon" data-menu="search" aria-label="Spotlight" onClick={(e) => { e.stopPropagation(); os.setMenu(null); os.setSpot(true); }}><Svg html={SVG.search} /></button>
         <button className={cls("control", "mb-icon")} aria-label="Control Centre" {...btnProps("control")}><Svg html={SVG.cc} /></button>
         {hud}
@@ -176,7 +178,14 @@ export function Menu() {
   if (!m) return null;
   return (
     <div ref={ref} id="menu" className={"menu" + (m.cc ? " cc" : "") + (m.panel ? " mp " + m.panel : "")} style={{ left: 0, top: 0 }}>
-      {m.cc ? <ControlCentre /> : m.panel === "wifi" ? <WifiMenu /> : m.panel === "battery" ? <BatteryMenu /> : m.panel === "sound" ? <SoundMenu /> : m.panel === "display" ? <DisplayMenu /> : m.items.map((it, i) => it.sep ? <div key={i} className="sep" /> : (
+      {m.cc ? <ControlCentre /> : m.panel === "wifi" ? <WifiMenu /> : m.panel === "battery" ? <BatteryMenu /> : m.panel === "sound" ? <SoundMenu /> : m.panel === "display" ? <DisplayMenu /> : m.items.map((it, i) => it.sep ? <div key={i} className="sep" /> : it.swatches ? (
+        <div key={i} className="mi-swatches" role="group" aria-label={it.label || "Colour"}>
+          {it.swatches.map((w) => (
+            <button key={w.key} className={"mi-sw" + (w.on ? " on" : "") + (w.none ? " none" : "")} style={{ "--c": w.color }} title={w.label} aria-label={w.label}
+              onClick={() => { os.setMenu(null); w.act(); }} />
+          ))}
+        </div>
+      ) : (
         <button key={i} className={"mi" + (it.disabled ? " disabled" : "")} onClick={() => { if (it.disabled) return; os.setMenu(null); it.act && it.act(); }}>
           <span>{it.check !== undefined && <span className="ck">{it.check ? "✓" : ""}</span>}{it.label}</span>
           {it.sc && <span className="sc">{it.sc}</span>}
@@ -190,35 +199,35 @@ const MiniSwitch = ({ on, onChange, label }) => (
   <button role="switch" aria-checked={on} aria-label={label} className={"switch" + (on ? " on" : "")} onClick={() => onChange(!on)}><span /></button>
 );
 
-/** The Wi-Fi menu: turn Wi-Fi on or off and join another network. */
+/** The Wi-Fi menu: the device's real connection (status, type, speed estimate and measured latency). */
 function WifiMenu() {
   const os = useOS(), p = os.prefs;
-  const [joining, setJoining] = useState(null);
-  const current = NETWORKS.find((n) => n.name === (p.wifiNet || "Home")) || NETWORKS[0];
-  const join = (n) => {
-    setJoining(n.name);
-    setTimeout(() => { setJoining(null); os.setPref("wifiNet", n.name); os.toast("Wi-Fi", `Connected to ${n.name}`); }, 900);
-  };
-  const Net = ({ n, on }) => (
-    <button className={"mp-net" + (on ? " on" : "")} disabled={on || !!joining} onClick={() => join(n)}>
-      <span className="mp-ic"><Svg html={wifiGlyph(n.strength)} /></span>
-      <span className="mp-name">{n.name}</span>
-      {joining === n.name ? <span className="spin" /> : n.secure && <span className="mp-lock"><Svg html={LOCK_GLYPH} /></span>}
-    </button>
-  );
+  const net = useNetwork(true);
+  const up = net.online && net.reachable;
+  const status = !net.online ? "Not connected" : net.latency === undefined || (net.testing && net.latency == null) ? "Checking…" : net.reachable ? "Connected" : "Connected, no internet";
   return (
     <>
-      <div className="mp-head"><b>Wi-Fi</b><MiniSwitch on={p.wifi} label="Wi-Fi" onChange={(v) => os.setPref("wifi", v)} /></div>
+      <div className="mp-head"><b>Wi-Fi</b><MiniSwitch on={p.wifi} label="Use network in the portfolio" onChange={(v) => os.setPref("wifi", v)} /></div>
       {p.wifi ? (
         <>
-          <div className="mp-label">Known Network</div>
-          <Net n={current} on />
-          <div className="mp-label">Other Networks</div>
-          {NETWORKS.filter((n) => n.name !== current.name).map((n) => <Net key={n.name} n={n} />)}
+          <div className="mp-label">Current Connection</div>
+          <div className={"mp-net on" + (up ? "" : " down")}>
+            <span className="mp-ic"><Svg html={wifiGlyph(Math.max(1, net.bars))} /></span>
+            <span className="mp-name">{net.online ? net.kind : "Offline"}<small>{status}</small></span>
+            {net.testing ? <span className="spin" /> : net.latency != null && <span className="mp-ms">{net.latency} ms</span>}
+          </div>
+          <div className="mp-stats">
+            <span>Signal</span><b className={"q" + net.bars}>{net.quality}</b>
+            <span>Latency</span><b>{net.latency != null ? net.latency + " ms" : net.testing ? "Testing…" : "—"}</b>
+            {net.downlink != null && <><span>Speed (est.)</span><b>{net.downlink >= 10 ? Math.round(net.downlink) : net.downlink} Mbps</b></>}
+            {net.effectiveType && <><span>Class</span><b>{net.effectiveType.toUpperCase()}</b></>}
+            {net.saveData && <><span>Data Saver</span><b>On</b></>}
+          </div>
+          <button className="mi" disabled={net.testing} onClick={(e) => { e.stopPropagation(); net.retest(); }}><span>{net.testing ? "Testing Connection…" : "Test Connection"}</span></button>
         </>
-      ) : <div className="mp-note">Wi-Fi is turned off. Search, Videos and Spotify need it.</div>}
+      ) : <div className="mp-note">Network is off for the portfolio. Search, Videos and Spotify need it.</div>}
       <div className="sep" />
-      <button className="mi" onClick={() => { os.setMenu(null); os.open("settings", "wifi"); }}><span>Wi-Fi Settings…</span></button>
+      <button className="mi" onClick={() => { os.setMenu(null); os.open("settings", "wifi"); }}><span>Network Settings…</span></button>
     </>
   );
 }
@@ -363,6 +372,7 @@ function BatteryMenu() {
 
 function ControlCentre() {
   const os = useOS();
+  const net = useNetwork();
   const Toggle = ({ on, icon, title, sub, onClick }) => (
     <button className={"cc-toggle" + (on ? " on" : "")} onClick={onClick}>
       <span className="dot"><Svg html={icon} /></span><span><b>{title}</b><small>{sub}</small></span>
@@ -372,12 +382,12 @@ function ControlCentre() {
     <>
       <div className="cc-row">
         <div className="cc-tile">
-          <Toggle on={os.prefs.wifi} icon={SVG.wifi} title="Wi-Fi" sub={os.prefs.wifi ? os.prefs.wifiNet || "Home" : "Off"} onClick={() => os.setPref("wifi", !os.prefs.wifi)} />
+          <Toggle on={os.prefs.wifi && net.online} icon={SVG.wifi} title="Wi-Fi" sub={!os.prefs.wifi ? "Off" : net.online ? (net.kind === "Internet" ? "Connected" : net.kind) : "No connection"} onClick={() => os.setPref("wifi", !os.prefs.wifi)} />
           <Toggle on={os.focusMode} icon={SVG.focus} title="Focus" sub={os.focusMode ? "On" : "Off"} onClick={() => os.setFocusMode(!os.focusMode)} />
         </div>
         <div className="cc-tile">
           <Toggle on={os.isDark} icon={SVG.moon} title="Dark Mode" sub={os.isDark ? "On" : "Off"} onClick={os.toggleDark} />
-          <Toggle icon={SVG.max} title="Full Screen" sub={document.fullscreenElement ? "On" : "Off"} onClick={os.toggleFull} />
+          <Toggle on={!!document.fullscreenElement} icon={SVG.max} title="Full Screen" sub={document.fullscreenElement ? "On" : "Off"} onClick={os.toggleFull} />
         </div>
       </div>
       <div className="cc-tile">
