@@ -1,7 +1,7 @@
 import { OSProvider, useOS } from "./os/OS";
 import MenuBar, { Menu } from "./os/MenuBar";
 import Window from "./os/Window";
-import { DesktopIcons, Dock, NotificationCentre, Overlays, PhoneHome, Spotlight, Toast, Wallpaper } from "./os/Desktop";
+import { DesktopIcons, Dock, Launchpad, NotificationCentre, Overlays, PhoneHome, Spotlight, Toast, Wallpaper } from "./os/Desktop";
 
 function Computer() {
   const os = useOS();
@@ -15,6 +15,7 @@ function Computer() {
         {os.wins.map((w) => <Window key={w.key} win={w} />)}
       </div>
       <Dock />
+      <Launchpad />
       <Menu />
       <NotificationCentre />
       <Spotlight />

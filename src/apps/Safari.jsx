@@ -1,8 +1,11 @@
 import SITE from "../content";
 import { links, projects } from "./meta";
 import { SVG, Svg, coverBg, linkColor } from "../lib/icons";
+import { useOS } from "../os/OS";
+import { Offline } from "./Web";
 
 export default function Safari() {
+  const os = useOS();
   const tiles = [
     ...links.map((l) => ({ name: l.name, url: l.url, bg: linkColor(l.name) })),
     { name: "Email", url: "mailto:" + SITE.email, bg: "linear-gradient(180deg,#56b8ff,#0a6cff)" },
@@ -13,6 +16,7 @@ export default function Safari() {
       <span className="ft" style={{ background: bg }}>{name[0]}</span>{name}
     </a>
   );
+  if (!os.prefs.wifi) return <div className="main"><div className="safari-bar"><div className="url"><span>Not connected</span></div></div><Offline /></div>;
   return (
     <div className="main">
       <div className="safari-bar"><div className="url"><Svg html={SVG.lock} /><span>Favourites</span></div></div>

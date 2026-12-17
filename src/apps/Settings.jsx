@@ -1,15 +1,34 @@
 import { useEffect, useState } from "react";
 import SITE from "../content";
-import { short } from "./meta";
+import { experience, notes, projects, short } from "./meta";
 import { SVG, Svg, WALLS, avatarStyle, avatarText } from "../lib/icons";
-import { useIsPhone } from "../lib/util";
-import { useOS } from "../os/OS";
+import { useClock, useIsPhone } from "../lib/util";
+import { playChime, useOS } from "../os/OS";
 import { useBack } from "../os/Window";
 
+const G = {
+  gear: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5.6" fill="none" stroke="currentColor" stroke-width="3.2" stroke-dasharray="2.3 1.9"/><circle cx="10" cy="10" r="2.3" fill="currentColor"/></svg>',
+  appearance: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/></svg>',
+  dock: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M5.5 13.2h9" stroke-linecap="round" stroke-width="2.2"/></svg>',
+  menubar: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><path d="M2.5 7.2h15"/></svg>',
+  sound: '<svg viewBox="0 0 20 20"><path d="M3 8h3l4-3.5v11L6 12H3z" fill="currentColor"/><path d="M13 7a4 4 0 0 1 0 6M15.2 4.8a7 7 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+};
+
 const SECS = [
-  { id: "appearance", label: "Appearance", ic: SVG.sun },
-  { id: "wallpaper", label: "Wallpaper", ic: SVG.photo },
-  { id: "about", label: "About", ic: SVG.doc },
+  { id: "wifi", label: "Wi-Fi", ic: SVG.wifi, bg: "#0a84ff" },
+  { id: "bluetooth", label: "Bluetooth", ic: SVG.bt, bg: "#0a84ff" },
+  { id: "focus", label: "Focus", ic: SVG.moon, bg: "#5e5ce6", gap: true },
+  { id: "general", label: "General", ic: G.gear, bg: "#8e8e93", gap: true },
+  { id: "appearance", label: "Appearance", ic: G.appearance, bg: "#1c1c1e" },
+  { id: "wallpaper", label: "Wallpaper", ic: SVG.photo, bg: "#32ade6" },
+  { id: "dock", label: "Desktop & Dock", ic: G.dock, bg: "#1c1c1e" },
+  { id: "menubar", label: "Menu Bar", ic: G.menubar, bg: "#0a84ff" },
+  { id: "displays", label: "Displays", ic: SVG.desk, bg: "#0a84ff", gap: true },
+  { id: "sound", label: "Sound", ic: G.sound, bg: "#ff375f" },
+];
+const ACCENTS = [
+  ["Blue", "#0a84ff"], ["Purple", "#bf5af2"], ["Pink", "#ff375f"], ["Red", "#ff453a"],
+  ["Orange", "#ff9f0a"], ["Yellow", "#ffcc00"], ["Green", "#30d158"], ["Graphite", "#8e8e93"],
 ];
 const LOOKS = [
   ["light", "Light", "linear-gradient(135deg,#f5f5f7 50%,#d1d1d6 50%)"],
@@ -17,20 +36,241 @@ const LOOKS = [
   ["auto", "Auto", "linear-gradient(135deg,#f5f5f7 50%,#1c1c1e 50%)"],
 ];
 
+/* ---------- building blocks */
+const SecIcon = ({ s, big }) => (
+  <span className={"set-ic" + (big ? " big" : "")} style={{ background: s.bg }}><Svg html={s.ic} /></span>
+);
+export const Switch = ({ on, onChange, label }) => (
+  <button role="switch" aria-checked={!!on} aria-label={label} className={"switch" + (on ? " on" : "")} onClick={() => onChange(!on)}><span /></button>
+);
+const Row = ({ label, sub, children }) => (
+  <div className="set-row"><span className="set-l">{label}{sub && <small>{sub}</small>}</span><span className="set-r">{children}</span></div>
+);
+const Group = ({ title, children }) => (
+  <>{title && <h4 className="set-h">{title}</h4>}<div className="set-group">{children}</div></>
+);
+const Hero = ({ s, title, text, children }) => (
+  <div className="set-hero"><SecIcon s={s} big /><div><b>{title}</b><p>{text}</p></div>{children}</div>
+);
+
 function reset() {
   try { Object.keys(localStorage).filter((k) => k.startsWith("pos.")).forEach((k) => localStorage.removeItem(k)); sessionStorage.clear(); } catch { /* ignore */ }
   location.reload();
 }
 
-export default function Settings({ arg, nonce }) {
+/* ---------- panes */
+function WifiPane({ s }) {
+  const os = useOS(), p = os.prefs;
+  const nets = ["Studio 5G", "Coffee House", "Neighbour-Guest", "Library Free Wi-Fi"];
+  return (
+    <>
+      <Hero s={s} title="Wi-Fi" text="Set up Wi-Fi to connect the portfolio to the internet. Videos, Spotify and web search need it.">
+        <Switch on={p.wifi} label="Wi-Fi" onChange={(v) => os.setPref("wifi", v)} />
+      </Hero>
+      {p.wifi ? (
+        <>
+          <Group>
+            <Row label={<span className="net"><span className="net-ok">✓</span>Home</span>} sub="Connected"><span className="dim">Secure · Strong</span></Row>
+          </Group>
+          <Group title="Other Networks">
+            {nets.map((n, i) => <Row key={n} label={n}><span className="dim">{i % 2 ? "Open" : "Secure"}</span></Row>)}
+          </Group>
+        </>
+      ) : <div className="set-empty">Wi-Fi is turned off.</div>}
+    </>
+  );
+}
+
+function BluetoothPane({ s }) {
+  const os = useOS(), p = os.prefs;
+  const devices = [["Magic Keyboard", "Connected"], ["Magic Mouse", "Connected"], ["AirPods Pro", "Not Connected"]];
+  return (
+    <>
+      <Hero s={s} title="Bluetooth" text="Connect keyboards, mice, headphones and other wireless accessories.">
+        <Switch on={p.bluetooth} label="Bluetooth" onChange={(v) => os.setPref("bluetooth", v)} />
+      </Hero>
+      {p.bluetooth ? (
+        <Group title="My Devices">
+          {devices.map(([n, st]) => <Row key={n} label={n}><span className="dim">{st}</span></Row>)}
+        </Group>
+      ) : <div className="set-empty">Bluetooth is turned off.</div>}
+      <Group><Row label="Show Bluetooth in menu bar"><Switch on={p.showBluetooth} onChange={(v) => os.setPref("showBluetooth", v)} /></Row></Group>
+    </>
+  );
+}
+
+function FocusPane({ s }) {
   const os = useOS();
+  return (
+    <>
+      <Hero s={s} title="Focus" text="Focus lets you stay in the moment. Notifications are silenced while Do Not Disturb is on." />
+      <Group>
+        <Row label="Do Not Disturb" sub={os.focusMode ? "On — notifications are silenced" : "Off"}><Switch on={os.focusMode} onChange={os.setFocusMode} /></Row>
+      </Group>
+    </>
+  );
+}
+
+function GeneralPane({ s }) {
+  const now = useClock(1000);
+  const [upd, setUpd] = useState("idle");
+  const check = () => { setUpd("checking"); setTimeout(() => setUpd("done"), 1600); };
+  const parts = [["Projects", projects.length * 9, "#0a84ff"], ["Notes", notes.length * 4, "#ffcc00"], ["Experience", experience.length * 6, "#30d158"], ["System", 20, "#8e8e93"]];
+  const total = parts.reduce((a, x) => a + x[1], 0) + 40;
+  return (
+    <>
+      <Hero s={s} title="General" text="Manage your overall setup and preferences, such as software updates and language." />
+      <Group title="About">
+        <Row label="Name"><span className="dim selectable">{SITE.name}</span></Row>
+        <Row label="Software"><span className="dim">Portfolio OS 2.0</span></Row>
+        <Row label="Built with"><span className="dim">React + Vite</span></Row>
+        <Row label="Display"><span className="dim">{screen.width}×{screen.height}</span></Row>
+      </Group>
+      <Group title="Software Update">
+        <Row label={upd === "done" ? "Your portfolio is up to date" : "Portfolio OS 2.0"} sub={upd === "checking" ? "Checking for updates…" : upd === "done" ? "Portfolio OS 2.0" : "Last checked just now"}>
+          <button className="btn ghost" disabled={upd === "checking"} onClick={check}>{upd === "checking" ? <span className="spin" /> : "Check Now"}</button>
+        </Row>
+      </Group>
+      <Group title="Storage">
+        <div className="storage">
+          <div className="st-bar">{parts.map(([n, v, c]) => <span key={n} style={{ width: (v / total) * 100 + "%", background: c }} title={n} />)}</div>
+          <div className="st-legend">{parts.map(([n, , c]) => <span key={n}><i style={{ background: c }} />{n}</span>)}</div>
+        </div>
+      </Group>
+      <Group title="Date & Time">
+        <Row label="Date and time"><span className="dim">{now.toLocaleString()}</span></Row>
+        <Row label="Time zone"><span className="dim">{SITE.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone}</span></Row>
+        <Row label="Language & Region"><span className="dim">English</span></Row>
+      </Group>
+      <Group><Row label="Reset all settings" sub="Theme, wallpaper, dock and every other preference"><button className="btn ghost danger" onClick={reset}>Reset</button></Row></Group>
+    </>
+  );
+}
+
+function AppearancePane({ s }) {
+  const os = useOS(), p = os.prefs;
+  return (
+    <>
+      <Hero s={s} title="Appearance" text="Choose light or dark, and the accent colour used for buttons, selections and highlights." />
+      <Group>
+        <div className="appear">
+          {LOOKS.map(([k, label, bg]) => (
+            <button key={k} className={os.theme === k ? "on" : ""} onClick={() => os.setTheme(k)}><span className="sw" style={{ background: bg }} />{label}</button>
+          ))}
+        </div>
+      </Group>
+      <Group>
+        <Row label="Accent colour">
+          <span className="accents">
+            {ACCENTS.map(([n, c]) => <button key={c} title={n} aria-label={n} className={p.accent === c ? "on" : ""} style={{ background: c }} onClick={() => os.setPref("accent", c)} />)}
+          </span>
+        </Row>
+        <Row label="Reduce transparency" sub="Use solid backgrounds instead of frosted glass"><Switch on={p.reduceTransparency} onChange={(v) => os.setPref("reduceTransparency", v)} /></Row>
+      </Group>
+    </>
+  );
+}
+
+function WallpaperPane() {
+  const os = useOS();
+  return (
+    <>
+      <div className="wall-hero" style={{ background: WALLS[os.wall].bg }}><span>{WALLS[os.wall].name}</span></div>
+      <Group title={`Dynamic Gradients · ${WALLS.length}`}>
+        <div className="wall-grid">
+          {WALLS.map((w, i) => (
+            <button key={i} className={i === os.wall ? "on" : ""} onClick={() => os.setWall(i)}><span className="sw" style={{ background: w.bg }} />{w.name}</button>
+          ))}
+        </div>
+      </Group>
+    </>
+  );
+}
+
+function DockPane({ s }) {
+  const os = useOS(), p = os.prefs;
+  return (
+    <>
+      <Hero s={s} title="Desktop & Dock" text="Change the size of the dock, how it magnifies, and what appears on the desktop." />
+      <Group title="Dock">
+        <Row label="Size"><span className="slider-l">Small<input type="range" min="36" max="72" value={p.dockSize} onChange={(e) => os.setPref("dockSize", +e.target.value)} />Large</span></Row>
+        <Row label="Magnification"><Switch on={p.magnify} onChange={(v) => os.setPref("magnify", v)} /></Row>
+        {p.magnify && <Row label="Magnification amount"><span className="slider-l">Min<input type="range" min="1.2" max="2.2" step="0.05" value={p.magnifyAmount} onChange={(e) => os.setPref("magnifyAmount", +e.target.value)} />Max</span></Row>}
+        <Row label="Minimise and close windows using" sub="Genie bends the window into its Dock icon like a magic lamp">
+          <span className="seg">{[["genie", "Genie effect"], ["scale", "Scale effect"]].map(([k, n]) => (
+            <button key={k} className={(p.winEffect || "genie") === k ? "on" : ""} onClick={() => os.setPref("winEffect", k)}>{n}</button>
+          ))}</span>
+        </Row>
+        <Row label="Automatically hide and show the Dock"><Switch on={p.dockAutohide} onChange={(v) => os.setPref("dockAutohide", v)} /></Row>
+        <Row label="Show indicators for open applications"><Switch on={p.dockIndicators} onChange={(v) => os.setPref("dockIndicators", v)} /></Row>
+      </Group>
+      <Group title="Desktop">
+        <Row label="Show items on the desktop"><Switch on={p.desktopIcons} onChange={(v) => os.setPref("desktopIcons", v)} /></Row>
+      </Group>
+    </>
+  );
+}
+
+function MenuBarPane({ s }) {
+  const os = useOS(), p = os.prefs;
+  const t = (k, label, sub) => <Row label={label} sub={sub}><Switch on={p[k]} onChange={(v) => os.setPref(k, v)} /></Row>;
+  return (
+    <>
+      <Hero s={s} title="Menu Bar" text="Choose what the clock shows and which icons appear in the menu bar." />
+      <Group title="Clock">
+        {t("showWeekday", "Show the day of the week")}
+        {t("showDate", "Show date")}
+        {t("clock24", "Use a 24-hour clock")}
+        {t("clockSeconds", "Display the time with seconds")}
+      </Group>
+      <Group title="Menu Bar Items">
+        {t("batteryPct", "Show battery percentage")}
+        {t("showBluetooth", "Show Bluetooth")}
+      </Group>
+    </>
+  );
+}
+
+function DisplaysPane({ s }) {
+  const os = useOS(), p = os.prefs;
+  return (
+    <>
+      <Hero s={s} title="Displays" text="Adjust brightness and colour temperature." />
+      <Group>
+        <Row label="Brightness"><span className="slider-l">☼<input type="range" min="40" max="100" value={Math.round(os.bright * 100)} onChange={(e) => os.setBright(e.target.value / 100)} />☀︎</span></Row>
+        <Row label="Night Shift" sub="Warmer colours that are easier on the eyes"><Switch on={p.nightShift} onChange={(v) => os.setPref("nightShift", v)} /></Row>
+      </Group>
+    </>
+  );
+}
+
+function SoundPane({ s }) {
+  const os = useOS(), p = os.prefs;
+  return (
+    <>
+      <Hero s={s} title="Sound" text="Change the volume and the sound played when the computer starts up." />
+      <Group>
+        <Row label="Output volume"><span className="slider-l">🔈<input type="range" min="0" max="1" step="0.05" value={p.volume} onChange={(e) => os.setPref("volume", +e.target.value)} />🔊</span></Row>
+        <Row label="Play sound on startup"><Switch on={p.startupChime} onChange={(v) => os.setPref("startupChime", v)} /></Row>
+        <Row label="Test the startup sound"><button className="btn ghost" onClick={() => playChime(p.volume)}>Play</button></Row>
+      </Group>
+    </>
+  );
+}
+
+const PANES = { wifi: WifiPane, bluetooth: BluetoothPane, focus: FocusPane, general: GeneralPane, appearance: AppearancePane, wallpaper: WallpaperPane, dock: DockPane, menubar: MenuBarPane, displays: DisplaysPane, sound: SoundPane };
+const ALIASES = { "desktop": "dock", "desktop & dock": "dock", about: "general" };
+
+export default function Settings({ arg, nonce }) {
   const isPhone = useIsPhone();
   const [cur, setCur] = useState("appearance");
   const [detail, setDetail] = useState(false);
+  const [q, setQ] = useState("");
   const open = (id) => { setCur(id); setDetail(true); };
 
   useEffect(() => {
-    if (SECS.some((s) => s.id === arg)) open(arg);
+    const id = ALIASES[arg] || arg;
+    if (PANES[id]) open(id);
     else if (!isPhone) setDetail(true);
   }, [nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -39,54 +279,27 @@ export default function Settings({ arg, nonce }) {
     return false;
   });
 
-  let pane;
-  if (cur === "appearance") {
-    pane = (
-      <>
-        <div className="set-group">
-          <div className="appear">
-            {LOOKS.map(([k, label, bg]) => (
-              <button key={k} className={os.theme === k ? "on" : ""} onClick={() => os.setTheme(k)}><span className="sw" style={{ background: bg }} />{label}</button>
-            ))}
-          </div>
-        </div>
-        <div className="set-group">
-          <div className="set-row"><span>Display brightness</span><input type="range" min="40" max="100" value={Math.round(os.bright * 100)} onChange={(e) => os.setBright(e.target.value / 100)} /></div>
-          <div className="set-row"><span>Reset everything</span><button className="btn ghost" onClick={reset}>Reset</button></div>
-        </div>
-      </>
-    );
-  } else if (cur === "wallpaper") {
-    pane = (
-      <div className="wall-grid">
-        {WALLS.map((w, i) => (
-          <button key={i} className={i === os.wall ? "on" : ""} onClick={() => os.setWall(i)}><span className="sw" style={{ background: w.bg }} />{w.name}</button>
-        ))}
-      </div>
-    );
-  } else {
-    const rows = [["Name", SITE.name], ["Title", SITE.title], ["Location", SITE.location], ["Email", SITE.email], ["Status", SITE.status], ["Built with", "React + Vite"], ["Version", "1.0"]];
-    pane = (
-      <div className="set-group">
-        {rows.map(([k, v]) => <div key={k} className="set-row"><span>{k}</span><span className="selectable">{v || ""}</span></div>)}
-      </div>
-    );
-  }
+  const s = SECS.find((x) => x.id === cur);
+  const Pane = PANES[cur];
+  const shown = SECS.filter((x) => x.label.toLowerCase().includes(q.trim().toLowerCase()));
 
   return (
-    <div className={"split" + (detail ? " m-detail" : "")}>
+    <div className={"split settings" + (detail ? " m-detail" : "")}>
       <aside className="side">
-        <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "4px 10px 12px" }}>
+        <input className="notes-search" placeholder="Search" aria-label="Search settings" value={q} onChange={(e) => setQ(e.target.value)} />
+        <button className="set-me" onClick={() => open("general")}>
           <div className="msg-av" style={{ backgroundColor: "var(--accent)", ...avatarStyle() }}>{avatarText()}</div>
-          <div><b>{short}</b><br /><small style={{ color: "var(--text-2)" }}>Portfolio OS</small></div>
-        </div>
-        {SECS.map((s) => (
-          <button key={s.id} className={"side-item" + (cur === s.id && detail ? " on" : "")} onClick={() => open(s.id)}><Svg html={s.ic} />{s.label}</button>
+          <div><b>{short}</b><small>Portfolio OS</small></div>
+        </button>
+        {shown.map((x) => (
+          <button key={x.id} className={"side-item set-item" + (x.gap && !q ? " gap" : "") + (cur === x.id && detail ? " on" : "")} onClick={() => open(x.id)}>
+            <SecIcon s={x} />{x.label}
+          </button>
         ))}
       </aside>
       <div className="main">
-        <div className="toolbar"><h3>{SECS.find((s) => s.id === cur).label}</h3></div>
-        <div className="scroll"><div className="pad set-sec">{pane}</div></div>
+        <div className="toolbar"><h3>{s.label}</h3></div>
+        <div className="scroll"><div className="pad set-sec">{Pane && <Pane s={s} />}</div></div>
       </div>
     </div>
   );

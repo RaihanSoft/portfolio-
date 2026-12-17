@@ -3,6 +3,7 @@ import { APPS } from "../apps/meta";
 import { APP_COMPONENTS } from "../apps";
 import { SVG, Svg } from "../lib/icons";
 import { useOS } from "./OS";
+import { dockTarget, genie, prefersReducedMotion } from "../lib/genie";
 
 const MB = 28;
 export const WinCtx = createContext(null);
@@ -33,6 +34,10 @@ export default function Window({ win }) {
   const backRef = useRef(null);
   const prevRect = useRef(null);
   const wasMin = useRef(false);
+  const animTok = useRef(0);
+  // The magic-lamp effect is used on desktop unless Settings picked Scale or the system asks for less motion.
+  const useGenie = () => !os.isPhone && os.prefs.winEffect !== "scale" && !prefersReducedMotion();
+  const genieClose = win.closing && useGenie();
 
   // Starting size and position (kept on the DOM node so dragging stays smooth).
   useLayoutEffect(() => {
@@ -48,7 +53,18 @@ export default function Window({ win }) {
   useEffect(() => {
     const e = el.current;
     let t;
-    if (win.min && !wasMin.current) {
+    const tok = ++animTok.current;
+    if (win.min && !wasMin.current && useGenie()) {
+      setNoanim(true);
+      Object.assign(e.style, { transition: "", transform: "", opacity: "" });
+      const done = genie(e, dockTarget(win.id));
+      e.style.visibility = "hidden";
+      done.then(() => { if (animTok.current === tok) { e.hidden = true; e.style.visibility = ""; } });
+    } else if (!win.min && wasMin.current && useGenie()) {
+      Object.assign(e.style, { transition: "", transform: "", opacity: "", visibility: "hidden" });
+      e.hidden = false;
+      genie(e, dockTarget(win.id), { reverse: true }).then(() => { if (animTok.current === tok) e.style.visibility = ""; });
+    } else if (win.min && !wasMin.current) {
       const r = e.getBoundingClientRect();
       const d = document.querySelector(`.dock-item[data-app="${win.id}"]`)?.getBoundingClientRect() || { left: innerWidth / 2, top: innerHeight, width: 0, height: 0 };
       const dx = d.left + d.width / 2 - (r.left + r.width / 2), dy = d.top + d.height / 2 - (r.top + r.height / 2);
@@ -71,6 +87,14 @@ export default function Window({ win }) {
   // Closing animation, then removal.
   useEffect(() => {
     if (!win.closing) return;
+    const e = el.current;
+    if (genieClose && !e.hidden) {
+      ++animTok.current;
+      const done = genie(e, dockTarget(win.id), { duration: 480 });
+      e.style.visibility = "hidden";
+      done.then(() => os.remove(win.key));
+      return;
+    }
     const t = setTimeout(() => os.remove(win.key), os.isPhone ? 250 : 160);
     return () => clearTimeout(t);
   }, [win.closing]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -144,7 +168,7 @@ export default function Window({ win }) {
   };
   const goBack = () => { if (!(backRef.current && backRef.current())) os.close(win.id); };
 
-  const cls = ["win", app.cls, active && "active", noanim && !win.closing && "noanim", win.closing && "closing", isMax && "max"].filter(Boolean).join(" ");
+  const cls = ["win", app.cls, active && "active", noanim && !win.closing && "noanim", win.closing && !genieClose && "closing", isMax && "max"].filter(Boolean).join(" ");
   const ctx = { id: win.id, active, setTitle, setBackLabel, backRef, close: () => os.close(win.id) };
 
   return (

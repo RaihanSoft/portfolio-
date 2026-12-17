@@ -28,14 +28,30 @@ const SITE = {
   resume: "",                        // ✏️ e.g. "Resume.pdf" (leave "" to show a generated resume)
   status: "Open to new projects",    // ✏️ short status line
 
-  /* ---------------- LINKS (Safari favourites, Terminal, widgets) ---------------- */
+  /* ---------------- LINKS (Safari favourites, Terminal, widgets) ----------------
+     LinkedIn and Facebook are also pinned in the dock and open these addresses. */
   links: [
     { name: "LinkedIn",  url: "https://www.linkedin.com/" },
+    { name: "Facebook",  url: "https://www.facebook.com/" },
     { name: "GitHub",    url: "https://github.com/" },
     { name: "Instagram", url: "https://www.instagram.com/" },
     { name: "Dribbble",  url: "https://dribbble.com/" },
     { name: "X",         url: "https://x.com/" },
   ],
+
+  /* ---------------- SPOTIFY APP ----------------
+     Open any Spotify playlist/album/artist, click Share → "Embed", and paste the
+     address that starts with https://open.spotify.com/embed/ here. */
+  spotify: "https://open.spotify.com/embed/playlist/37i9dQZF1DXcBWIGoYBM5M",
+
+  /* ---------------- VIDEOS APP ----------------
+     Your featured YouTube videos. id is the part after "watch?v=" in the link. */
+  videos: [
+    // { title: "My conference talk", id: "VIDEO_ID_HERE" },
+  ],
+
+  /* ---------------- SEARCH APP ---------------- */
+  searchEngine: "google",            // google | duckduckgo | bing
 
   /* ---------------- NOTES APP (your "About" pages) ---------------- */
   notes: [

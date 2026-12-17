@@ -86,7 +86,7 @@ function useMenuItems() {
 
 export default function MenuBar() {
   const os = useOS();
-  const now = useClock();
+  const now = useClock(os.prefs.clockSeconds ? 1000 : 5000);
   const getItems = useMenuItems();
   const openKey = os.menu?.key;
 
@@ -103,7 +103,10 @@ export default function MenuBar() {
   });
   const cls = (key, extra) => ["mb-item", extra, openKey === key && "open"].filter(Boolean).join(" ");
   const appOpen = os.isPhone && os.wins.some((w) => !w.min && !w.closing);
-  const clock = `${now.toLocaleDateString(undefined, { weekday: "short" })} ${now.toLocaleDateString(undefined, { day: "numeric", month: "short" })}\u2003${now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+  const p = os.prefs;
+  const time = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", ...(p.clockSeconds ? { second: "2-digit" } : {}), hour12: !p.clock24 });
+  const clock = [p.showWeekday && now.toLocaleDateString(undefined, { weekday: "short" }), p.showDate && now.toLocaleDateString(undefined, { day: "numeric", month: "short" })]
+    .filter(Boolean).join(" ") + (p.showWeekday || p.showDate ? "\u2003" : "") + time;
 
   return (
     <header className={"menubar" + (appOpen ? " app-open" : "")} id="menubar">
@@ -116,8 +119,10 @@ export default function MenuBar() {
         ))}
       </div>
       <div className="mb-right">
-        <span className="mb-icon mb-hide" title="Battery"><Svg html={SVG.battery} /></span>
-        <span className="mb-icon" title="Wi-Fi"><Svg html={SVG.wifi} /></span>
+        {os.focusMode && <span className="mb-icon mb-hide" title="Focus is on"><Svg html={SVG.focus} /></span>}
+        {p.showBluetooth && <span className={"mb-icon mb-hide" + (p.bluetooth ? "" : " off")} title="Bluetooth"><Svg html={SVG.bt} /></span>}
+        <span className="mb-icon mb-hide mb-batt" title="Battery">{p.batteryPct && <span className="pct">100%</span>}<Svg html={SVG.battery} /></span>
+        <span className={"mb-icon" + (p.wifi ? "" : " off")} title={p.wifi ? "Wi-Fi: Connected" : "Wi-Fi: Off"}><Svg html={SVG.wifi} /></span>
         <button className="mb-item mb-icon" data-menu="search" aria-label="Spotlight" onClick={(e) => { e.stopPropagation(); os.setMenu(null); os.setSpot(true); }}><Svg html={SVG.search} /></button>
         <button className={cls("control", "mb-icon")} aria-label="Control Centre" {...btnProps("control")}><Svg html={SVG.cc} /></button>
         <button className="mb-item" id="clock" aria-label="Notification Centre" onClick={(e) => { e.stopPropagation(); os.setMenu(null); os.setNc(!os.nc); }}>{os.isPhone ? "" : clock}</button>
@@ -170,7 +175,7 @@ function ControlCentre() {
     <>
       <div className="cc-row">
         <div className="cc-tile">
-          <Toggle on icon={SVG.wifi} title="Wi-Fi" sub="Home" />
+          <Toggle on={os.prefs.wifi} icon={SVG.wifi} title="Wi-Fi" sub={os.prefs.wifi ? "Home" : "Off"} onClick={() => os.setPref("wifi", !os.prefs.wifi)} />
           <Toggle on={os.focusMode} icon={SVG.focus} title="Focus" sub={os.focusMode ? "On" : "Off"} onClick={() => os.setFocusMode(!os.focusMode)} />
         </div>
         <div className="cc-tile">

@@ -7,6 +7,38 @@ import { store, useIsPhone } from "../lib/util";
 const OSCtx = createContext(null);
 export const useOS = () => useContext(OSCtx);
 
+/** Everything System Settings can change (saved in the browser). */
+export const DEFAULT_PREFS = {
+  accent: "#0a84ff", reduceTransparency: false,
+  dockSize: 50, magnify: true, magnifyAmount: 1.75, dockAutohide: false, dockIndicators: true, desktopIcons: true,
+  clock24: false, clockSeconds: false, showDate: true, showWeekday: true, batteryPct: false, showBluetooth: false,
+  wifi: true, bluetooth: true, nightShift: false, volume: 0.6, startupChime: true, winEffect: "genie",
+};
+
+/** A soft major-chord "chime" made with Web Audio (no sound file needed). */
+export function playChime(volume = 0.6) {
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || volume <= 0) return;
+    const ctx = new AC();
+    const now = ctx.currentTime;
+    const master = ctx.createGain();
+    master.gain.value = 0.18 * volume;
+    master.connect(ctx.destination);
+    [261.63, 329.63, 392.0, 523.25].forEach((f, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = i % 2 ? "sine" : "triangle";
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0, now);
+      g.gain.linearRampToValueAtTime(1, now + 0.04 + i * 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
+      o.connect(g); g.connect(master);
+      o.start(now); o.stop(now + 2.5);
+    });
+    setTimeout(() => ctx.close(), 2800);
+  } catch { /* audio not available */ }
+}
+
 const initialPhase = () => {
   try { return sessionStorage.getItem("pos.booted") === "1" ? "lock" : "boot"; } catch { return "boot"; }
 };
@@ -34,7 +66,15 @@ export function OSProvider({ children }) {
   const [wall, setWallState] = useState(() => Math.min(store.get("wall", 0), WALLS.length - 1));
   const [bright, setBrightState] = useState(() => store.get("bright", 1));
   const [focusMode, setFocusModeState] = useState(() => store.get("focus", false));
+  const [prefs, setPrefs] = useState(() => ({ ...DEFAULT_PREFS, ...store.get("prefs", {}) }));
+  const setPref = (k, v) => setPrefs((p) => { const n = { ...p, [k]: v }; store.set("prefs", n); return n; });
   const isDark = theme === "dark" || (theme === "auto" && sysDark);
+  useEffect(() => {
+    const b = document.body.style;
+    b.setProperty("--accent", prefs.accent);
+    b.setProperty("--warm", prefs.nightShift ? 0.28 : 0);
+    document.body.classList.toggle("solid", prefs.reduceTransparency);
+  }, [prefs.accent, prefs.nightShift, prefs.reduceTransparency]);
 
   useEffect(() => { document.body.classList.toggle("dark", isDark); }, [isDark]);
   useEffect(() => { document.body.style.setProperty("--bright", bright); }, [bright]);
@@ -53,6 +93,7 @@ export function OSProvider({ children }) {
   const [nc, setNc] = useState(false);
   const [spot, setSpot] = useState(false);
   const [toastMsg, setToastMsg] = useState(null);
+  const [launchpad, setLaunchpad] = useState(false);
 
   /* ---------- derived */
   const visible = wins.filter((w) => !w.min && !w.closing);
@@ -61,12 +102,13 @@ export function OSProvider({ children }) {
 
   /* ---------- window actions */
   const bounce = (id) => setBounceEv((b) => ({ id, n: b.n + 1 }));
-  const closePanels = () => { setMenu(null); setNc(false); };
+  const closePanels = () => { setMenu(null); setNc(false); setLaunchpad(false); };
 
   function open(id, arg) {
     const app = APPS[id];
     if (!app) return;
     closePanels();
+    if (app.action === "launchpad") { setSpot(false); setLaunchpad(true); return; }
     if (app.action) { app.action(arg); bounce(id); return; }
     const z = ++zRef.current;
     const hasArg = arg !== undefined && arg !== null;
@@ -110,11 +152,15 @@ export function OSProvider({ children }) {
   };
 
   /* ---------- feedback */
-  const toast = (title, text, icon) => setToastMsg({ title, text, icon: icon || iconHTML("about"), n: Date.now() });
+  // Focus (Do Not Disturb) silences notifications unless they answer something the visitor just did.
+  const toast = (title, text, icon, force) => {
+    if (focusMode && !force) return;
+    setToastMsg({ title, text, icon: icon || iconHTML("about"), n: Date.now() });
+  };
   const copyEmail = () => {
-    const done = () => toast("Copied", `${SITE.email} is on your clipboard.`, iconHTML("mail"));
-    if (navigator.clipboard) navigator.clipboard.writeText(SITE.email).then(done, () => toast("Email", SITE.email, iconHTML("mail")));
-    else toast("Email", SITE.email, iconHTML("mail"));
+    const done = () => toast("Copied", `${SITE.email} is on your clipboard.`, iconHTML("mail"), true);
+    if (navigator.clipboard) navigator.clipboard.writeText(SITE.email).then(done, () => toast("Email", SITE.email, iconHTML("mail"), true));
+    else toast("Email", SITE.email, iconHTML("mail"), true);
   };
 
   /* ---------- power */
@@ -145,10 +191,10 @@ export function OSProvider({ children }) {
     const onKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setMenu(null); setNc(false);
+        setMenu(null); setNc(false); setLaunchpad(false);
         setSpot((s) => !s);
       } else if (e.key === "Escape") {
-        setMenu(null); setNc(false); setSpot(false);
+        setMenu(null); setNc(false); setSpot(false); setLaunchpad(false);
       }
     };
     const onClick = (e) => {
@@ -169,6 +215,7 @@ export function OSProvider({ children }) {
     theme, setTheme, isDark, toggleDark, wall, setWall, nextWall, bright, setBright, focusMode, setFocusMode, toggleFull,
     phase, setPhase, showLock, unlock, sleep, restart,
     menu, setMenu, nc, setNc, spot, setSpot, toastMsg, setToastMsg, toast, copyEmail,
+    launchpad, setLaunchpad, prefs, setPref,
   };
   return <OSCtx.Provider value={value}>{children}</OSCtx.Provider>;
 }

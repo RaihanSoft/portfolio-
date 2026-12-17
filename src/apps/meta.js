@@ -9,23 +9,41 @@ export const projects = SITE.projects || [];
 export const experience = SITE.experience || [];
 export const links = SITE.links || [];
 
-/** Every app on the computer. w/h = default window size, clear = title bar sits over the content. */
+export const linkFor = (name, fallback) =>
+  links.find((l) => l.name.toLowerCase() === name.toLowerCase())?.url || fallback;
+const openTab = (url) => window.open(url, "_blank", "noopener");
+
+/**
+ * Every app on the computer.
+ * w/h = default window size, clear = title bar sits over the content,
+ * action = runs instead of opening a window (links, Launchpad).
+ */
 export const APPS = {
   finder: { name: "Finder", w: 800, h: 500, clear: true },
-  notes: { name: "Notes", w: 880, h: 580, clear: true },
-  photos: { name: "Photos", w: 920, h: 620 },
+  launchpad: { name: "Launchpad", action: "launchpad" },
+  safari: { name: "Safari", w: 920, h: 620, clear: true },
+  search: { name: "Search", w: 900, h: 620 },
   messages: { name: "Messages", w: 780, h: 560, clear: true },
   mail: { name: "Mail", action: () => { location.href = "mailto:" + SITE.email; } },
+  notes: { name: "Notes", w: 880, h: 580, clear: true },
+  photos: { name: "Photos", w: 920, h: 620 },
+  videos: { name: "Videos", w: 980, h: 640 },
+  spotify: { name: "Spotify", w: 440, h: 640 },
+  code: { name: "Code", title: "portfolio — Code", w: 1040, h: 660, cls: "code-win" },
   preview: { name: "Preview", title: "Resume", w: 840, h: 660 },
-  safari: { name: "Safari", w: 920, h: 620, clear: true },
   terminal: { name: "Terminal", title: `${user} — -zsh — 80×24`, w: 700, h: 440, cls: "term-win" },
   snake: { name: "Snake", w: 460, h: 600 },
-  settings: { name: "System Settings", w: 780, h: 540, clear: true },
+  settings: { name: "System Settings", w: 860, h: 580, clear: true },
+  linkedin: { name: "LinkedIn", action: () => openTab(linkFor("linkedin", "https://www.linkedin.com/")) },
+  facebook: { name: "Facebook", action: () => openTab(linkFor("facebook", "https://www.facebook.com/")) },
   trash: { name: "Trash", w: 580, h: 380 },
   about: { name: "About This Site", title: "", w: 360, h: 470, fixed: true },
 };
 
-export const DOCK = ["finder", "notes", "photos", "messages", "mail", "preview", "safari", "terminal", "snake", "settings", "|", "trash"];
+export const DOCK = [
+  "finder", "launchpad", "safari", "search", "messages", "mail", "notes", "photos",
+  "videos", "spotify", "code", "preview", "terminal", "settings", "|", "linkedin", "facebook", "|", "trash",
+];
 
 export const DESK = [
   { label: "Resume.pdf", icon: docIcon("PDF", "#ff3b30"), open: ["preview"] },
