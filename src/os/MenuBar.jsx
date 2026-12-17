@@ -4,6 +4,7 @@ import { SVG, Svg, WALLS, initial } from "../lib/icons";
 import { shortTime, useClock } from "../lib/util";
 import { useOS } from "./OS";
 import { installMode, usePWA } from "../lib/pwa";
+import { arrange, tile } from "../lib/tiling";
 import { LOCK_GLYPH, NETWORKS, batteryGlyph, batteryStatus, useBattery, wifiGlyph } from "../lib/system";
 
 const MB = 28;
@@ -70,7 +71,14 @@ function useMenuItems() {
       ];
       case "window": return [
         { label: "Minimise", disabled: !w, act: () => os.minimize(w) },
-        { label: "Zoom", disabled: true },
+        { label: "Fill", disabled: !w, act: () => tile(w, "fill") },
+        { label: "Center", disabled: !w, act: () => tile(w, "center") },
+        { sep: 1 },
+        { label: "Tile Left", disabled: !w, act: () => tile(w, "left") },
+        { label: "Tile Right", disabled: !w, act: () => tile(w, "right") },
+        { label: "Arrange Left & Right", disabled: !w || openWins.length < 2, act: () => arrange("lr", w, os.wins) },
+        { label: "Arrange in Quarters", disabled: !w || openWins.length < 2, act: () => arrange("quarters", w, os.wins) },
+        { label: "Return to Previous Size", disabled: !w, act: () => tile(w, "restore") },
         { sep: 1 },
         { label: "Bring All to Front", disabled: !openWins.length, act: os.restoreAll },
         ...(openWins.length ? [{ sep: 1 }] : []),
@@ -78,7 +86,7 @@ function useMenuItems() {
       ];
       case "help": return [
         { label: "Getting Started", act: () => os.open("notes", 0) },
-        { label: "Keyboard Shortcuts", act: () => os.toast("Keyboard shortcuts", "⌘/Ctrl + K: Spotlight · Esc: close menus · Double-click a title bar to zoom") },
+        { label: "Keyboard Shortcuts", act: () => os.toast("Keyboard shortcuts", "⌘/Ctrl + K: Spotlight · Esc: close menus · Double-click a title bar to fill · Ctrl+Option/Alt+arrows: tile the window · hover the green button for more layouts") },
         { label: "Terminal Commands", act: () => os.open("terminal", "help") },
         { sep: 1 },
         { label: `Contact ${short}`, act: () => os.open("messages") },

@@ -1080,3 +1080,36 @@ body.dark .alert { background: rgba(44,44,50,.9); border-color: rgba(255,255,255
 .vd-card.small .vd-thumb i { width: 30px; height: 30px; font-size: 11px; }
 .vd-card.small .vd-info b { font-size: 12.5px; }
 @media (max-width: 900px) { .vd-player.with-next { grid-template-columns: 1fr; } }
+
+/* ---------- window tiling (green-button popover + drag-to-edge preview) */
+.tile-menu {
+  position: fixed; z-index: 9500; width: 212px; padding: 10px 10px 8px;
+  border-radius: 14px; color: var(--text);
+  background: rgba(246,246,248,.82); border: .5px solid rgba(0,0,0,.12);
+  backdrop-filter: blur(30px) saturate(1.8); -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  box-shadow: 0 18px 50px -8px rgba(0,0,0,.35), 0 0 0 .5px rgba(255,255,255,.3) inset;
+  animation: tm-in .18s cubic-bezier(.2,.9,.3,1.15); transform-origin: 20px 0;
+}
+body.dark .tile-menu { background: rgba(40,40,46,.82); border-color: rgba(255,255,255,.12); }
+body.solid .tile-menu { backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--win-bg); }
+@keyframes tm-in { from { opacity: 0; transform: scale(.92) translateY(-4px); } }
+.tm-h { font-size: 11px; font-weight: 600; opacity: .55; margin: 2px 4px 6px; }
+.tm-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 6px; }
+.tm-tile { height: 34px; border-radius: 8px; display: grid; place-items: center; color: var(--text); opacity: .82; transition: background .12s, color .12s, opacity .12s; }
+.tm-tile svg { width: 32px; height: 23px; }
+.tm-tile:hover, .tm-tile:focus-visible { background: var(--accent, #0a84ff); color: #fff; opacity: 1; outline: none; }
+.tm-tile.on { color: var(--accent, #0a84ff); opacity: 1; }
+.tm-tile.on:hover { color: #fff; }
+.tm-sep { height: .5px; background: currentColor; opacity: .15; margin: 4px 2px 4px; }
+.tm-item { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 5px 8px; border-radius: 6px; font-size: 13px; color: var(--text); text-align: left; }
+.tm-item:hover, .tm-item:focus-visible { background: var(--accent, #0a84ff); color: #fff; outline: none; }
+.tm-item kbd { font: inherit; font-size: 12px; opacity: .5; }
+.tile-preview {
+  position: fixed; z-index: 7999; pointer-events: none; border-radius: 12px; opacity: 0;
+  background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.38);
+  backdrop-filter: blur(14px) saturate(1.4); -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  box-shadow: 0 20px 60px -10px rgba(0,0,0,.35);
+  transition: left .22s cubic-bezier(.2,.85,.25,1), top .22s cubic-bezier(.2,.85,.25,1), width .22s cubic-bezier(.2,.85,.25,1), height .22s cubic-bezier(.2,.85,.25,1), opacity .18s;
+}
+.tile-preview.on { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .tile-menu { animation: none; } .tile-preview { transition: opacity .1s; } }

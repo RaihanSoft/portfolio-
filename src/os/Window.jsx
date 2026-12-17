@@ -1,9 +1,11 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { APPS } from "../apps/meta";
 import { APP_COMPONENTS } from "../apps";
 import { SVG, Svg } from "../lib/icons";
 import { useOS } from "./OS";
 import { dockTarget, genie, prefersReducedMotion } from "../lib/genie";
+import { TILE_EVENT, arrange, dropZone, hidePreview, showPreview, tileRect } from "../lib/tiling";
 
 const MB = 28;
 export const WinCtx = createContext(null);
@@ -30,7 +32,11 @@ export default function Window({ win }) {
   const [title, setTitle] = useState(app.title ?? app.name);
   const [backLabel, setBackLabel] = useState("Home");
   const [noanim, setNoanim] = useState(false);
-  const [isMax, setIsMax] = useState(false);
+  const [tiled, setTiled] = useState(null); // "left" | "right" | "fill" | … while tiled
+  const tiledRef = useRef(null);
+  tiledRef.current = tiled;
+  const [tileMenu, setTileMenu] = useState(null); // green-button popover position
+  const tmTimer = useRef(0);
   const backRef = useRef(null);
   const prevRect = useRef(null);
   const wasMin = useRef(false);
@@ -113,7 +119,8 @@ export default function Window({ win }) {
   useEffect(() => {
     const onResize = () => {
       const e = el.current;
-      if (isMax) Object.assign(e.style, { width: innerWidth + "px", height: innerHeight - MB - 74 + "px" });
+      const r = tiled && tileRect(tiled);
+      if (r) Object.assign(e.style, px(r));
       else {
         if (e.offsetLeft > innerWidth - 80) e.style.left = Math.max(10, innerWidth - e.offsetWidth - 10) + "px";
         if (e.offsetTop > innerHeight - 60) e.style.top = MB + 10 + "px";
@@ -121,20 +128,89 @@ export default function Window({ win }) {
     };
     addEventListener("resize", onResize);
     return () => removeEventListener("resize", onResize);
-  }, [isMax]);
+  }, [tiled]);
 
+  /** Double-click the title bar or click the green button: fill the screen, or go back. */
   function toggleMax() {
     if (app.fixed || os.isPhone) return;
+    applyTile(tiled === "fill" ? "restore" : "fill");
+  }
+
+  /** Move & resize like macOS window tiling. "restore" returns to the size before tiling. */
+  function applyTile(kind) {
+    const e = el.current;
+    if (os.isPhone || !e || e.hidden || win.closing) return;
+    if (kind === "restore") {
+      if (!prevRect.current) return;
+      // Back to the old size, kept on screen (it may have been dragged half off the edge before tiling).
+      const p = prevRect.current, w = parseFloat(p.width), h = parseFloat(p.height);
+      const left = Math.max(8, Math.min(parseFloat(p.left), innerWidth - w - 8)), top = Math.max(MB + 8, Math.min(parseFloat(p.top), innerHeight - h - 8));
+      animateTo({ ...p, left: Math.round(left) + "px", top: Math.round(top) + "px" });
+      prevRect.current = null;
+      setTiled(null);
+      return;
+    }
+    if (app.fixed && kind !== "center") return;
+    const saved = prevRect.current;
+    if (kind === "center") {
+      const size = saved ? { width: parseFloat(saved.width), height: parseFloat(saved.height) } : { width: e.offsetWidth, height: e.offsetHeight };
+      prevRect.current = null;
+      animateTo(px(tileRect("center", size)));
+      setTiled(null);
+      return;
+    }
+    if (!saved) prevRect.current = { left: e.style.left, top: e.style.top, width: e.style.width, height: e.style.height };
+    animateTo(px(tileRect(kind)));
+    setTiled(kind);
+  }
+  function animateTo(rect) {
     const e = el.current;
     e.classList.add("maxing");
-    if (isMax) Object.assign(e.style, prevRect.current);
-    else {
-      prevRect.current = { left: e.style.left, top: e.style.top, width: e.style.width, height: e.style.height };
-      Object.assign(e.style, { left: "0px", top: MB + "px", width: innerWidth + "px", height: innerHeight - MB - 74 + "px" });
-    }
-    setIsMax(!isMax);
-    setTimeout(() => e.classList.remove("maxing"), 260);
+    Object.assign(e.style, rect);
+    clearTimeout(e._tileT);
+    e._tileT = setTimeout(() => e.classList.remove("maxing"), 300);
   }
+  const applyRef = useRef(applyTile);
+  applyRef.current = applyTile;
+
+  // Requests from the tile popover, the Window menu and other windows (Arrange).
+  useEffect(() => {
+    const f = (ev) => { if (ev.detail.id === win.id) applyRef.current(ev.detail.kind); };
+    addEventListener(TILE_EVENT, f);
+    return () => removeEventListener(TILE_EVENT, f);
+  }, [win.id]);
+
+  // Keyboard: Ctrl + Option/Alt + arrows tile the front window (macOS uses Fn + Ctrl + arrows).
+  useEffect(() => {
+    if (!active || os.isPhone) return;
+    const f = (ev) => {
+      if (!ev.ctrlKey || !ev.altKey || ev.metaKey) return;
+      const typing = ev.target.closest?.("input, textarea, [contenteditable=true]");
+      const k = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "top", ArrowDown: "bottom" }[ev.key]
+        || (!typing && { KeyF: "fill", KeyC: "center", KeyR: "restore" }[ev.code]);
+      if (!k) return;
+      ev.preventDefault();
+      if (ev.shiftKey && (k === "left" || k === "right")) arrange(k === "left" ? "lr" : "rl", win.id, os.wins);
+      else if (ev.shiftKey && (k === "top" || k === "bottom")) arrange("tb", win.id, os.wins);
+      else applyRef.current(k);
+    };
+    addEventListener("keydown", f);
+    return () => removeEventListener("keydown", f);
+  }, [active, os.isPhone, os.wins, win.id]);
+
+  // Hovering the green button shows the tiling popover.
+  const tmOpen = (ev) => {
+    if (os.isPhone || app.fixed) return;
+    clearTimeout(tmTimer.current);
+    const r = ev.currentTarget.getBoundingClientRect();
+    tmTimer.current = setTimeout(() => setTileMenu({ x: r.left - 12, y: r.bottom + 8 }), 420);
+  };
+  const tmClose = (now) => {
+    clearTimeout(tmTimer.current);
+    if (now === true) setTileMenu(null);
+    else tmTimer.current = setTimeout(() => setTileMenu(null), 260);
+  };
+  useEffect(() => () => clearTimeout(tmTimer.current), []);
 
   function onPointerDown(ev) {
     os.focus(win.id);
@@ -142,16 +218,35 @@ export default function Window({ win }) {
     const t = ev.target;
     const rz = t.closest("[data-rz]");
     if (rz) return startResize(ev, rz.dataset.rz);
-    if (isMax) return;
     const handle = t.closest(".win-bar, .toolbar, .safari-bar") || (t.classList.contains("side") ? t : null);
     if (!handle || t.closest("button, input, a, textarea, select, .chip, .url")) return;
     ev.preventDefault();
-    const e = el.current, sx = ev.clientX, sy = ev.clientY, ox = e.offsetLeft, oy = e.offsetTop;
+    const e = el.current, sx = ev.clientX, sy = ev.clientY;
+    let ox = e.offsetLeft, oy = e.offsetTop, zone = null, moved = false;
     const move = (m) => {
+      if (!moved) {
+        if (Math.hypot(m.clientX - sx, m.clientY - sy) < 4) return;
+        moved = true;
+        // A tiled window goes back to its own size as soon as it is dragged away, staying under the pointer.
+        if (tiledRef.current && prevRect.current) {
+          const p = prevRect.current, frac = (sx - e.offsetLeft) / e.offsetWidth;
+          e.classList.remove("maxing");
+          Object.assign(e.style, { width: p.width, height: p.height });
+          ox = Math.round(sx - frac * parseFloat(p.width));
+          prevRect.current = null;
+          setTiled(null);
+        }
+      }
       e.style.left = Math.min(innerWidth - 80, Math.max(80 - e.offsetWidth, ox + m.clientX - sx)) + "px";
       e.style.top = Math.min(innerHeight - 60, Math.max(MB, oy + m.clientY - sy)) + "px";
+      const z = app.fixed ? null : dropZone(m.clientX, m.clientY);
+      if (z !== zone) { zone = z; showPreview(z); }
     };
-    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+      hidePreview();
+      if (zone) applyTile(zone);
+    };
     addEventListener("pointermove", move);
     addEventListener("pointerup", up);
   }
@@ -178,7 +273,7 @@ export default function Window({ win }) {
   };
   const goBack = () => { if (!(backRef.current && backRef.current())) os.close(win.id); };
 
-  const cls = ["win", app.cls, active && "active", noanim && !win.closing && "noanim", win.closing && !genieClose && "closing", isMax && "max"].filter(Boolean).join(" ");
+  const cls = ["win", app.cls, active && "active", noanim && !win.closing && "noanim", win.closing && !genieClose && "closing", tiled && "tiled", tiled === "fill" && "filled"].filter(Boolean).join(" ");
   const ctx = { id: win.id, active, setTitle, setBackLabel, backRef, close: () => os.close(win.id) };
 
   return (
@@ -189,7 +284,8 @@ export default function Window({ win }) {
         <div className="tl">
           <button className="c" aria-label="Close" onClick={(e) => { e.stopPropagation(); os.close(win.id); }}><Svg html={SVG.x} /></button>
           <button className="m" aria-label="Minimise" onClick={(e) => { e.stopPropagation(); os.minimize(win.id); }}><Svg html={SVG.min} /></button>
-          <button className="x" aria-label="Zoom" onClick={(e) => { e.stopPropagation(); toggleMax(); }}><Svg html={SVG.max} /></button>
+          <button className="x" aria-label="Zoom" aria-haspopup="menu" onClick={(e) => { e.stopPropagation(); tmClose(true); toggleMax(); }}
+            onMouseEnter={tmOpen} onMouseLeave={tmClose}><Svg html={SVG.max} /></button>
         </div>
         <button className="m-back" onClick={goBack}><Svg html={SVG.chev} /><span>{backLabel}</span></button>
         <div className="win-title">{title}</div>
@@ -208,6 +304,65 @@ export default function Window({ win }) {
         </>
       )}
       <div className="home-ind" />
+      {tileMenu && createPortal(<TileMenu at={tileMenu} tiled={tiled} keep={() => clearTimeout(tmTimer.current)} leave={tmClose}
+        pick={(k) => { tmClose(true); if (["lr", "tb", "quarters"].includes(k)) arrange(k, win.id, os.wins); else applyTile(k); }} />, document.body)}
     </section>
+  );
+}
+
+const px = (r) => ({ left: Math.round(r.left) + "px", top: Math.round(r.top) + "px", width: Math.round(r.width) + "px", height: Math.round(r.height) + "px" });
+
+/* ---------------------------------------------------------------- tile popover */
+// Each glyph is a screen with the area(s) the window(s) will take: [x, y, w, h, other window?]
+const GLYPHS = {
+  left: [[0, 0, .5, 1]], right: [[.5, 0, .5, 1]], top: [[0, 0, 1, .5]], bottom: [[0, .5, 1, .5]],
+  tl: [[0, 0, .5, .5]], tr: [[.5, 0, .5, .5]], bl: [[0, .5, .5, .5]], br: [[.5, .5, .5, .5]],
+  fill: [[0, 0, 1, 1]], lr: [[0, 0, .5, 1], [.5, 0, .5, 1, 1]], tb: [[0, 0, 1, .5], [0, .5, 1, .5, 1]],
+  quarters: [[0, 0, .5, .5], [.5, 0, .5, .5, 1], [0, .5, .5, .5, 1], [.5, .5, .5, .5, 1]],
+};
+const LABELS = {
+  left: "Left", right: "Right", top: "Top", bottom: "Bottom", tl: "Top Left", tr: "Top Right", bl: "Bottom Left", br: "Bottom Right",
+  fill: "Fill", lr: "Arrange Left & Right", tb: "Arrange Top & Bottom", quarters: "Arrange in Quarters",
+};
+function Glyph({ kind }) {
+  const X = 3, Y = 3, W = 26, H = 17, g = 1.2;
+  return (
+    <svg viewBox="0 0 32 23" aria-hidden="true">
+      <rect x="1" y="1" width="30" height="21" rx="4" fill="none" stroke="currentColor" strokeWidth="1.3" opacity=".55" />
+      {GLYPHS[kind].map(([fx, fy, fw, fh, other], i) => (
+        <rect key={i} x={X + fx * W + (fx ? g / 2 : 0)} y={Y + fy * H + (fy ? g / 2 : 0)} width={fw * W - (fw < 1 ? g / 2 : 0)} height={fh * H - (fh < 1 ? g / 2 : 0)}
+          rx="1.8" fill="currentColor" opacity={other ? .38 : 1} />
+      ))}
+    </svg>
+  );
+}
+function TileMenu({ at, tiled, pick, keep, leave }) {
+  const ref = useRef(null);
+  const [pos, setPos] = useState(at);
+  useLayoutEffect(() => {
+    const r = ref.current.getBoundingClientRect();
+    setPos({ x: Math.max(8, Math.min(at.x, innerWidth - r.width - 8)), y: Math.min(at.y, innerHeight - r.height - 8) });
+  }, [at]);
+  useEffect(() => {
+    const f = (e) => { if (e.key === "Escape") leave(true); };
+    const d = (e) => { if (!ref.current?.contains(e.target)) leave(true); };
+    addEventListener("keydown", f);
+    addEventListener("pointerdown", d, true);
+    return () => { removeEventListener("keydown", f); removeEventListener("pointerdown", d, true); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const B = (k) => (
+    <button key={k} className={"tm-tile" + (tiled === k ? " on" : "")} title={LABELS[k]} aria-label={LABELS[k]} onClick={() => pick(k)}><Glyph kind={k} /></button>
+  );
+  return (
+    <div ref={ref} className="tile-menu" role="menu" style={{ left: pos.x, top: pos.y }} onMouseEnter={keep} onMouseLeave={leave} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="tm-h">Move &amp; Resize</div>
+      <div className="tm-row">{["left", "right", "top", "bottom"].map(B)}</div>
+      <div className="tm-row">{["tl", "tr", "bl", "br"].map(B)}</div>
+      <div className="tm-h">Fill &amp; Arrange</div>
+      <div className="tm-row">{["fill", "lr", "tb", "quarters"].map(B)}</div>
+      <div className="tm-sep" />
+      <button className="tm-item" onClick={() => pick("center")}>Center<kbd>⌃⌥C</kbd></button>
+      {tiled && <button className="tm-item" onClick={() => pick("restore")}>Return to Previous Size<kbd>⌃⌥R</kbd></button>}
+    </div>
   );
 }
