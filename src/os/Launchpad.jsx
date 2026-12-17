@@ -3,6 +3,7 @@ import { APPS } from "../apps/meta";
 import { SVG, Svg, iconHTML } from "../lib/icons";
 import { PROTECTED, useOS } from "./OS";
 import { useReorder, wiggleVars } from "./useReorder";
+import { isRealRightClick, notePress } from "../lib/util";
 import "./appedit.css";
 
 const X_ICON = <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 2l6 6M8 2L2 8" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" /></svg>;
@@ -54,6 +55,12 @@ export function Launchpad() {
   }, [os.launchpad]);
 
   if (!os.launchpad) return null;
+  /** Apps that open a website (LinkedIn, Facebook…) must open during the click itself, or the browser blocks the new tab. */
+  const launch = (k) => {
+    const act = APPS[k]?.action;
+    if (act && act !== "launchpad") { os.open(k); close(); }
+    else close(() => os.open(k));
+  };
   const close = (then) => { setClosing(true); setTimeout(() => { setClosing(false); os.setLaunchpad(false); then && then(); }, 180); };
 
   const editItem = () => (editing ? { label: "Done Editing", act: exitEdit } : { label: "Edit Apps", act: () => setEditOn(true) });
@@ -65,7 +72,7 @@ export function Launchpad() {
     os.setMenu({
       key: "ctx", x: e.clientX, y: e.clientY,
       items: [
-        { label: "Open", act: () => close(() => os.open(k)) },
+        { label: "Open", act: () => launch(k) },
         { sep: 1 },
         ...(!docked ? [{ label: "Add to Dock", act: () => os.addToDock(k) }] : prot ? [] : [{ label: "Remove from Dock", act: () => os.removeFromDock(k) }]),
         ...(prot ? [] : [{ label: "Delete App…", act: () => os.askUninstall(k) }]),
@@ -78,7 +85,7 @@ export function Launchpad() {
   return (
     <div
       className={"launchpad" + (closing ? " out" : "") + (editing ? " ae-edit" : "")}
-      onPointerDownCapture={(e) => { lastType.current = e.pointerType; }}
+      onPointerDownCapture={(e) => { lastType.current = e.pointerType; notePress(e); }}
       onPointerDown={(e) => {
         if (e.button !== 0 || os.menu) return;
         if (e.target === e.currentTarget || e.target.classList.contains("lp-grid")) { if (editing) exitEdit(); else close(); }
@@ -86,14 +93,14 @@ export function Launchpad() {
       onContextMenu={(e) => {
         if (e.target.closest("input")) return;
         e.preventDefault();
-        if (lastType.current === "touch") return;
+        if (!isRealRightClick()) return;
         os.setMenu({ key: "ctx", x: e.clientX, y: e.clientY, items: [editItem()] });
       }}
     >
       <div className="lp-search">
         <Svg html={SVG.search} />
         <input autoFocus placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search apps"
-          onKeyDown={(e) => { if (e.key === "Enter" && list[0]) close(() => os.open(list[0])); }} />
+          onKeyDown={(e) => { if (e.key === "Enter" && list[0]) launch(list[0]); }} />
       </div>
       {editing && <button className="ae-done" onClick={exitEdit}>Done</button>}
       <div className="lp-grid" ref={gridRef}>
@@ -101,10 +108,10 @@ export function Launchpad() {
           <div key={k} ref={cellRef(k)} style={wiggleVars(k)}
             className={"ae-cell" + (dragId === k ? " ae-dragging" : "") + (dropId === k ? " ae-dropping" : "")}
             onPointerDown={(e) => onDown(e, k)}
-            onContextMenu={(e) => { if (lastType.current === "touch") { e.preventDefault(); e.stopPropagation(); return; } appMenu(e, k); }}
+            onContextMenu={(e) => { if (!isRealRightClick()) { e.preventDefault(); e.stopPropagation(); return; } appMenu(e, k); }}
             onDragStart={(e) => e.preventDefault()}>
             <div className="ae-wig">
-              <button className="lp-app" style={{ animationDelay: Math.min(i, 20) * 12 + "ms" }} onClick={() => { if (!editing) close(() => os.open(k)); }}>
+              <button className="lp-app" style={{ animationDelay: Math.min(i, 20) * 12 + "ms" }} onClick={() => { if (!editing) launch(k); }}>
                 <span className="lp-icon" dangerouslySetInnerHTML={{ __html: iconHTML(k) }} />
                 <span className="ae-name">{APPS[k].name}</span>
               </button>

@@ -57,3 +57,16 @@ export function openProps(onOpen, onSelect) {
     onKeyDown: (e) => { if (e.key === "Enter") onOpen(); },
   };
 }
+
+/**
+ * Context menus should open only for a real right-click (or Ctrl+click), never for a left press.
+ * Touchpads, pens and touch screens can turn a press into a "contextmenu" event; remember the
+ * last press with notePress(e) on pointerdown and check with isRealRightClick() in oncontextmenu.
+ */
+let lastPress = { type: "mouse", button: 2, ctrl: false, t: 0 };
+export const notePress = (e) => { lastPress = { type: e.pointerType, button: e.button, ctrl: e.ctrlKey, t: Date.now() }; };
+export const isRealRightClick = () => {
+  const p = lastPress;
+  if (p.type === "touch" || p.type === "pen") return false;
+  return !(p.button === 0 && !p.ctrl && Date.now() - p.t < 3000);
+};

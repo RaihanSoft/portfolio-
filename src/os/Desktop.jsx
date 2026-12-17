@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import SITE from "../content";
 import { APPS, DESK, DOCK, links, notes, projects, experience } from "../apps/meta";
 import { FOLDER, SVG, Svg, WALLS, avatarStyle, avatarText, iconHTML, initial, letterIconHTML } from "../lib/icons";
-import { htmlToText, openProps, shortTime, useClock } from "../lib/util";
+import { htmlToText, isRealRightClick, notePress, openProps, shortTime, useClock } from "../lib/util";
 import { PROTECTED, playChime, useOS } from "./OS";
 import { PhoneWidgets } from "./Widgets";
 
@@ -181,6 +181,7 @@ export function Dock() {
 
   /* ---------- drag to rearrange, drag out to remove */
   const onPointerDown = (e) => {
+    notePress(e);
     downItem.current = e.target.closest(".dock-item");
     const it = downItem.current;
     if (e.button !== 0 || os.isPhone || !it || FIXED.has(it.dataset.app)) return;
@@ -285,6 +286,7 @@ export function Dock() {
     const b = e.target.closest(".dock-item");
     if (!b) return;
     e.preventDefault();
+    if (!isRealRightClick()) return; // a left press should open the app, never the menu
     unmagnify();
     const id = b.dataset.app, app = APPS[id], isRunning = running.has(id);
     const menu = [];
