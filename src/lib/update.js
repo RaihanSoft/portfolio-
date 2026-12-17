@@ -21,17 +21,23 @@ export async function checkForUpdate() {
     if (!r.behind) return { state: "current", head: r.head, ahead: r.ahead, dirty: r.dirty };
     return { state: "available", head: r.head, behind: r.behind, commits: r.incoming, dirty: r.dirty };
   }
-  if (!BUILD.repo) return { state: "error", error: "This build doesn't know its GitHub repository." };
-  const res = await fetch(`https://api.github.com/repos/${BUILD.repo}/commits/${encodeURIComponent(BUILD.branch)}`, { headers: { accept: "application/vnd.github+json" } }).catch(() => null);
-  if (!res) return { state: "error", error: "Couldn't reach GitHub. Check your connection." };
-  if (res.status === 403 || res.status === 429) return { state: "error", error: "GitHub is limiting requests right now. Try again in a little while." };
-  if (!res.ok) return { state: "error", error: `GitHub answered ${res.status}.` };
-  const c = await res.json();
-  if (!BUILD.sha || c.sha === BUILD.sha) return { state: "current", head: shortSha(c.sha) };
-  return {
-    state: "available", head: shortSha(BUILD.sha),
-    commits: [{ sha: shortSha(c.sha), date: c.commit?.committer?.date, msg: (c.commit?.message || "").split("\n")[0] }],
-  };
+  // 1. Has a newer version been deployed since this page loaded? (no GitHub limits involved)
+  const live = await fetch("./version.json?t=" + Date.now(), { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+  if (live?.sha && BUILD.sha && live.sha !== BUILD.sha) {
+    return { state: "available", head: shortSha(BUILD.sha), commits: [{ sha: shortSha(live.sha), date: live.date, msg: live.msg }] };
+  }
+  // 2. Is there newer code on GitHub that hasn't been deployed yet? (best effort: GitHub limits anonymous requests)
+  if (BUILD.repo) {
+    const res = await fetch(`https://api.github.com/repos/${BUILD.repo}/commits/${encodeURIComponent(BUILD.branch)}`, { headers: { accept: "application/vnd.github+json" } }).catch(() => null);
+    if (res?.ok) {
+      const c = await res.json();
+      if (BUILD.sha && c.sha !== BUILD.sha) {
+        return { state: "pending", head: shortSha(BUILD.sha), commits: [{ sha: shortSha(c.sha), date: c.commit?.committer?.date, msg: (c.commit?.message || "").split("\n")[0] }] };
+      }
+    }
+    if (!live && !res) return { state: "error", error: "Couldn't reach the site or GitHub. Check your connection." };
+  }
+  return { state: "current", head: shortSha(BUILD.sha) };
 }
 
 /** Pulls (locally) or reloads into the newest deployed version. Resolves with a result for the UI. */

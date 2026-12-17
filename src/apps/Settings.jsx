@@ -154,7 +154,8 @@ function SoftwareUpdate() {
   let label = "Portfolio OS 2.0", sub = checkedAt ? "Last checked " + checkedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : (LOCAL ? "Pulls new code from " : "Checks ") + source;
   if (st.state === "checking") sub = "Checking " + source + "…";
   if (st.state === "current") { label = "Your portfolio is up to date"; sub = "Version " + (st.head || shortSha(BUILD.sha)) + (st.ahead ? " · " + st.ahead + " local commit" + (st.ahead > 1 ? "s" : "") + " not pushed yet" : ""); }
-  if (st.state === "available") { label = LOCAL ? (st.behind + " new update" + (st.behind > 1 ? "s" : "") + " on GitHub") : "A newer version is on GitHub"; sub = "You have " + st.head; }
+  if (st.state === "available") { label = LOCAL ? (st.behind + " new update" + (st.behind > 1 ? "s" : "") + " on GitHub") : "A newer version is available"; sub = "You have " + st.head + " · reload to get the new one"; }
+  if (st.state === "pending") { label = "Newer code is on GitHub"; sub = "It goes live once your host finishes deploying it. You have " + st.head; }
   if (st.state === "installing") { label = LOCAL ? "Pulling from GitHub…" : "Updating…"; sub = "Don't close the page"; }
   if (st.state === "installed") { label = "Update installed"; sub = st.needsInstall ? "Dependencies changed: run npm install, then restart npm run dev" : "Now on " + (st.head || "the latest version") + " · reloading…"; }
   if (st.state === "error") { label = st.during === "install" ? "The update couldn't be installed" : "Couldn't check for updates"; sub = st.error; }
@@ -166,12 +167,12 @@ function SoftwareUpdate() {
           ? <button className="btn" disabled={busy} onClick={install}>{LOCAL ? "Update Now" : "Reload to Update"}</button>
           : <button className="btn ghost" disabled={busy || st.state === "installed"} onClick={check}>{busy ? <span className="spin" /> : "Check Now"}</button>}
       </Row>
-      {st.state === "available" && st.commits?.length > 0 && (
+      {(st.state === "available" || st.state === "pending") && st.commits?.length > 0 && (
         <div className="upd-list">
           {st.commits.map((c) => (
             <div key={c.sha} className="upd-c"><b>{c.msg}</b><small><code>{c.sha}</code> · {when(c.date)}</small></div>
           ))}
-          {!LOCAL && <p className="upd-note">The live site updates after your host (Vercel, Netlify, GitHub Pages…) finishes deploying this commit.</p>}
+          {st.state === "pending" && <p className="upd-note">Your host (Vercel, Netlify, GitHub Pages…) builds this commit from GitHub. Check again in a minute, then reload to update.</p>}
         </div>
       )}
       {st.state === "installed" && st.changed?.length > 0 && <div className="upd-list"><p className="upd-note">{st.changed.length} file{st.changed.length > 1 ? "s" : ""} updated: {st.changed.slice(0, 6).join(", ")}{st.changed.length > 6 ? "…" : ""}</p></div>}

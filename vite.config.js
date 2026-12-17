@@ -39,7 +39,10 @@ function gitUpdate() {
   };
   return {
     name: "portfolio-git-update",
-    apply: "serve",
+    // The built site publishes its version, so a page that is still open can tell a newer one has been deployed.
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "version.json", source: JSON.stringify({ sha: BUILD.sha, date: BUILD.date, msg: BUILD.msg }) });
+    },
     configureServer(server) {
       server.middlewares.use("/__git/status", async (req, res) => {
         if (req.method !== "GET" || !fromThisPage(req)) return send(res, 403, { error: "Not allowed" });

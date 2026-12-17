@@ -24,6 +24,8 @@ self.addEventListener("fetch", (e) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   const sameOrigin = url.origin === self.location.origin;
+  // The version file must always come from the network (Settings > Software Update reads it).
+  if (sameOrigin && url.pathname.endsWith("/version.json")) return;
 
   if (req.mode === "navigate" && sameOrigin) {
     e.respondWith(
