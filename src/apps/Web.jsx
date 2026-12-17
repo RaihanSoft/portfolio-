@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import SITE from "../content";
 import { experience, notes, projects, short } from "./meta";
 import { SVG, Svg, iconHTML } from "../lib/icons";
@@ -121,74 +121,173 @@ export function videoId(input) {
   return /^[\w-]{11}$/.test(s) && /[\d_-]/.test(s) && /[A-Z]/.test(s) && /[a-z]/.test(s) ? s : null;
 }
 
+/**
+ * In-window YouTube search uses the YouTube Data API v3. Put the key in .env.local as
+ * VITE_YOUTUBE_API_KEY (restrict it to your site's domains and to the YouTube Data API in
+ * Google Cloud — it ships in the page). Without a key, searches open on youtube.com instead.
+ */
+const YT_KEY = import.meta.env.VITE_YOUTUBE_API_KEY || "";
+const YT = "https://www.googleapis.com/youtube/v3/";
+const decode = (s) => new DOMParser().parseFromString(s || "", "text/html").documentElement.textContent;
+const ytCache = new Map();
+
+async function ytFetch(path, params) {
+  const url = YT + path + "?" + new URLSearchParams({ ...params, key: YT_KEY });
+  const cacheKey = path + JSON.stringify(params);
+  // Search costs 100 of the 10,000 daily quota units, so remember results for this visit.
+  const saved = ytCache.get(cacheKey) || JSON.parse(sessionStorage.getItem("pos.yt." + cacheKey) || "null");
+  if (saved) return saved;
+  const r = await fetch(url);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const reason = j.error?.errors?.[0]?.reason || "";
+    throw new Error(reason === "quotaExceeded" ? "The daily YouTube search limit has been reached. Try again tomorrow, or paste a link." : j.error?.message || "YouTube didn't answer.");
+  }
+  const items = (j.items || []).map((it) => ({
+    id: typeof it.id === "string" ? it.id : it.id?.videoId,
+    title: decode(it.snippet?.title),
+    channel: decode(it.snippet?.channelTitle),
+    date: it.snippet?.publishedAt,
+    thumb: it.snippet?.thumbnails?.high?.url || it.snippet?.thumbnails?.medium?.url,
+  })).filter((v) => v.id);
+  ytCache.set(cacheKey, items);
+  try { sessionStorage.setItem("pos.yt." + cacheKey, JSON.stringify(items)); } catch { /* full */ }
+  return items;
+}
+const ytSearch = (q) => ytFetch("search", { part: "snippet", type: "video", videoEmbeddable: "true", safeSearch: "moderate", maxResults: "24", q });
+const ytTrending = () => ytFetch("videos", { part: "snippet", chart: "mostPopular", maxResults: "12", regionCode: SITE.videoRegion || "US" });
+
+const ago = (iso) => {
+  if (!iso) return "";
+  const d = (Date.now() - new Date(iso)) / 864e5;
+  if (d < 1) return "today";
+  if (d < 30) return Math.floor(d) + (Math.floor(d) === 1 ? " day ago" : " days ago");
+  if (d < 365) return Math.floor(d / 30) + (Math.floor(d / 30) === 1 ? " month ago" : " months ago");
+  return Math.floor(d / 365) + (Math.floor(d / 365) === 1 ? " year ago" : " years ago");
+};
+
+function VideoCard({ v, onPlay, small }) {
+  return (
+    <button className={"vd-card" + (small ? " small" : "")} onClick={() => onPlay(v)}>
+      <span className="vd-thumb" style={{ backgroundImage: `url(${v.thumb || `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`})` }}><i>▶</i></span>
+      <span className="vd-info">
+        <b>{v.title}</b>
+        {v.channel && <small>{v.channel}{v.date ? " · " + ago(v.date) : ""}</small>}
+      </span>
+    </button>
+  );
+}
+
 export function Videos() {
   const os = useOS();
+  const win = useWin();
   const [q, setQ] = useState("");
-  const [playing, setPlaying] = useState(null); // { id, title }
-  const [sent, setSent] = useState(null);
+  const [playing, setPlaying] = useState(null); // { id, title, channel }
+  const [sent, setSent] = useState(null); // last search
+  const [res, setRes] = useState({ state: "idle", items: [], error: "" });
+  const [trend, setTrend] = useState([]);
+  const scroller = useRef(null);
   const featured = (SITE.videos || []).filter((v) => v && v.id);
-  useBack(playing ? "Videos" : "Home", () => { if (playing) { setPlaying(null); return true; } return false; });
+  useBack(playing ? "Videos" : sent ? "Videos" : "Home", () => {
+    if (playing) { setPlaying(null); return true; }
+    if (sent) { setSent(null); setRes({ state: "idle", items: [], error: "" }); return true; }
+    return false;
+  });
+
+  useEffect(() => {
+    if (!YT_KEY || !os.prefs.wifi) return;
+    ytTrending().then(setTrend, () => setTrend([]));
+  }, [os.prefs.wifi]);
+  useEffect(() => { win.setTitle(playing ? playing.title + " — Videos" : sent ? sent + " — Videos" : "Videos"); }, [playing, sent]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!os.prefs.wifi) return <Offline />;
 
+  const play = (v) => { setPlaying(v); scroller.current?.scrollTo(0, 0); };
   const submit = (term) => {
     const t = (term ?? q).trim();
     if (!t) return;
     const id = videoId(t);
-    if (id) { setPlaying({ id, title: "Video" }); setQ(""); return; }
+    if (id) { play({ id, title: "Video" }); setQ(""); return; }
+    setQ(t);
     setSent(t);
-    openTab("https://www.youtube.com/results?search_query=" + encodeURIComponent(t));
+    setPlaying(null);
+    if (!YT_KEY) { openTab("https://www.youtube.com/results?search_query=" + encodeURIComponent(t)); return; }
+    setRes((r) => ({ ...r, state: "loading", error: "" }));
+    ytSearch(t).then(
+      (items) => setRes({ state: "done", items, error: "" }),
+      (e) => setRes({ state: "error", items: [], error: e.message }),
+    );
   };
+  const home = () => { setPlaying(null); setSent(null); setQ(""); setRes({ state: "idle", items: [], error: "" }); };
   const topics = ["Music", "Coding tutorials", "Design", "Tech news", "Podcasts", "Travel"];
+  const upNext = (res.items.length ? res.items : trend.length ? trend : featured).filter((v) => !playing || v.id !== playing.id);
+
+  let body;
+  if (playing) {
+    body = (
+      <div className={"vd-player" + (upNext.length ? " with-next" : "")}>
+        <div className="vd-main">
+          <div className="vd-frame">
+            <iframe key={playing.id} src={`https://www.youtube-nocookie.com/embed/${playing.id}?autoplay=1&rel=0&modestbranding=1`} title={playing.title}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen />
+          </div>
+          <div className="vd-meta">
+            <div><b>{playing.title}</b>{playing.channel && <small>{playing.channel}</small>}</div>
+            <a className="btn ghost" href={`https://www.youtube.com/watch?v=${playing.id}`} target="_blank" rel="noopener noreferrer">Watch on YouTube <Svg html={SVG.ext} /></a>
+          </div>
+        </div>
+        {upNext.length > 0 && (
+          <aside className="vd-next">
+            <h4 className="set-h">Up next</h4>
+            {upNext.slice(0, 12).map((v) => <VideoCard key={v.id} v={v} onPlay={play} small />)}
+          </aside>
+        )}
+      </div>
+    );
+  } else if (sent && YT_KEY) {
+    body = (
+      <div className="vd-home">
+        <div className="chips vd-topics">{topics.map((t) => <button key={t} className={"chip" + (t === sent ? " on" : "")} onClick={() => submit(t)}>{t}</button>)}</div>
+        {res.state === "loading" && <div className="vd-grid">{Array.from({ length: 8 }, (_, i) => <div key={i} className="vd-card skel"><span className="vd-thumb" /><span className="vd-info"><b /><small /></span></div>)}</div>}
+        {res.state === "error" && (
+          <div className="sx-web"><div><b>Couldn't search YouTube</b><small>{res.error}</small></div>
+            <button className="btn" onClick={() => openTab("https://www.youtube.com/results?search_query=" + encodeURIComponent(sent))}>Search on YouTube <Svg html={SVG.ext} /></button></div>
+        )}
+        {res.state === "done" && (res.items.length
+          ? <><h4 className="set-h">Results for “{sent}”</h4><div className="vd-grid">{res.items.map((v) => <VideoCard key={v.id} v={v} onPlay={play} />)}</div></>
+          : <div className="vd-empty"><h3>No videos found</h3><p>Nothing on YouTube matches “{sent}”. Try other words.</p></div>)}
+      </div>
+    );
+  } else {
+    body = (
+      <div className="vd-home">
+        <div className="chips vd-topics">{topics.map((t) => <button key={t} className="chip" onClick={() => submit(t)}>{t}</button>)}</div>
+        {sent && !YT_KEY && <div className="sx-web"><div><b>YouTube results for “{sent}” opened in a new tab</b><small>Paste any video link above to play it right here.</small></div><button className="btn" onClick={() => openTab("https://www.youtube.com/results?search_query=" + encodeURIComponent(sent))}>Open again <Svg html={SVG.ext} /></button></div>}
+        {featured.length > 0 && <><h4 className="set-h">Featured</h4><div className="vd-grid">{featured.map((v) => <VideoCard key={v.id} v={v} onPlay={play} />)}</div></>}
+        {trend.length > 0 && <><h4 className="set-h">Trending</h4><div className="vd-grid">{trend.map((v) => <VideoCard key={v.id} v={v} onPlay={play} />)}</div></>}
+        {!featured.length && !trend.length && (
+          <div className="vd-empty">
+            <span dangerouslySetInnerHTML={{ __html: iconHTML("videos") }} />
+            <h3>Search anything</h3>
+            <p>{YT_KEY ? "Type a search and press Enter. Videos play right here." : <>Type a search and press Enter — results open straight on YouTube.<br />Paste a YouTube link and it plays right here.</>}</p>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="main vd">
       <div className="vd-top">
-        <button className="vd-brand" onClick={() => setPlaying(null)}><span dangerouslySetInnerHTML={{ __html: iconHTML("videos") }} />Videos</button>
+        <button className="vd-brand" onClick={home}><span dangerouslySetInnerHTML={{ __html: iconHTML("videos") }} />Videos</button>
         <form className="sx-box vd-box" onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <Svg html={SVG.search} />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search YouTube, or paste a YouTube link to watch here" aria-label="Search videos" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={YT_KEY ? "Search videos, or paste a YouTube link" : "Search YouTube, or paste a YouTube link to watch here"} aria-label="Search videos" />
+          {q && <button type="button" className="sx-clear" aria-label="Clear" onClick={() => setQ("")}>×</button>}
           <button className="sx-go" aria-label="Search">→</button>
         </form>
       </div>
-      <div className="scroll">
-        {playing ? (
-          <div className="vd-player">
-            <div className="vd-frame">
-              <iframe src={`https://www.youtube-nocookie.com/embed/${playing.id}?autoplay=1&rel=0`} title={playing.title}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen />
-            </div>
-            <div className="vd-meta">
-              <b>{playing.title}</b>
-              <a className="btn ghost" href={`https://www.youtube.com/watch?v=${playing.id}`} target="_blank" rel="noopener noreferrer">Watch on YouTube <Svg html={SVG.ext} /></a>
-            </div>
-          </div>
-        ) : (
-          <div className="vd-home">
-            <div className="chips vd-topics">{topics.map((t) => <button key={t} className="chip" onClick={() => submit(t)}>{t}</button>)}</div>
-            {sent && <div className="sx-web"><div><b>YouTube results for “{sent}” opened in a new tab</b><small>Paste any video link above to play it right here.</small></div><button className="btn" onClick={() => openTab("https://www.youtube.com/results?search_query=" + encodeURIComponent(sent))}>Open again <Svg html={SVG.ext} /></button></div>}
-            {featured.length > 0 ? (
-              <>
-                <h4 className="set-h">Featured</h4>
-                <div className="vd-grid">
-                  {featured.map((v) => (
-                    <button key={v.id} className="vd-card" onClick={() => setPlaying(v)}>
-                      <span className="vd-thumb" style={{ backgroundImage: `url(https://i.ytimg.com/vi/${v.id}/hqdefault.jpg)` }}><i>▶</i></span>
-                      <b>{v.title}</b>
-                    </button>
-                  ))}
-                </div>
-              </>
-            ) : (
-              <div className="vd-empty">
-                <span dangerouslySetInnerHTML={{ __html: iconHTML("videos") }} />
-                <h3>Search anything</h3>
-                <p>Type a search and press Enter — results open straight on YouTube.<br />Paste a YouTube link and it plays right here.</p>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+      <div className="scroll" ref={scroller}>{body}</div>
     </div>
   );
 }
