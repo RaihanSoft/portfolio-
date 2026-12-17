@@ -123,6 +123,7 @@ function FocusPane({ s }) {
 }
 
 function GeneralPane({ s }) {
+  const os = useOS();
   const now = useClock(1000);
   const [upd, setUpd] = useState("idle");
   const check = () => { setUpd("checking"); setTimeout(() => setUpd("done"), 1600); };
@@ -152,6 +153,14 @@ function GeneralPane({ s }) {
         <Row label="Date and time"><span className="dim">{now.toLocaleString()}</span></Row>
         <Row label="Time zone"><span className="dim">{SITE.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone}</span></Row>
         <Row label="Language & Region"><span className="dim">English</span></Row>
+      </Group>
+      <Group title="Applications">
+        <Row label="Deleted apps" sub={os.apps.removed.length ? os.apps.removed.length + " in the Trash" : "None. Right-click an app in the Dock or Launchpad to delete it"}>
+          <button className="btn ghost" disabled={!os.apps.removed.length} onClick={os.reinstallAll}>Put Back All</button>
+        </Row>
+        <Row label="Dock and Launchpad layout" sub="Drag icons to rearrange them. This restores every app and the original order">
+          <button className="btn ghost" onClick={() => os.setAlert({ title: "Restore the default apps and layout?", text: "Deleted apps are put back, and the Dock and Launchpad return to their original order.", okLabel: "Restore", ok: os.resetApps })}>Restore Defaults</button>
+        </Row>
       </Group>
       <Group><Row label="Reset all settings" sub="Theme, wallpaper, dock and every other preference"><button className="btn ghost danger" onClick={reset}>Reset</button></Row></Group>
     </>

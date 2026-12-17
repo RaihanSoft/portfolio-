@@ -85,7 +85,7 @@ export default function Finder({ arg, nonce }) {
   } else if (sec === "games") {
     title = "Games";
     crumbs.push(title);
-    body = <Grid key={state} items={GAMES.map((g) => ({ label: APPS[g].name, icon: iconHTML(g), open: () => os.open(g) }))} />;
+    body = <Grid key={state} items={GAMES.filter(os.isInstalled).map((g) => ({ label: APPS[g].name, icon: iconHTML(g), open: () => os.open(g) }))} />;
   } else if (sec === "desktop") {
     title = "Desktop";
     crumbs.push(title);

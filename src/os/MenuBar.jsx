@@ -66,7 +66,7 @@ function useMenuItems() {
         { label: "Documents", act: () => os.open("finder", "documents") },
         { label: "Desktop", act: () => os.open("finder", "desktop") },
         { sep: 1 },
-        ...Object.entries(APPS).filter(([k]) => !["about", "trash"].includes(k)).map(([k, a]) => ({ label: a.name, act: () => os.open(k) })),
+        ...Object.entries(APPS).filter(([k]) => !["about", "trash"].includes(k) && os.isInstalled(k)).map(([k, a]) => ({ label: a.name, act: () => os.open(k) })),
       ];
       case "window": return [
         { label: "Minimise", disabled: !w, act: () => os.minimize(w) },

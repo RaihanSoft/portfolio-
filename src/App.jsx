@@ -3,7 +3,9 @@ import MenuBar, { Menu } from "./os/MenuBar";
 import Window from "./os/Window";
 import { DesktopWidgets } from "./os/Widgets";
 import InstallPrompt from "./os/InstallPrompt";
-import { DesktopIcons, Dock, Launchpad, NotificationCentre, Overlays, PhoneHome, Spotlight, Toast, Wallpaper } from "./os/Desktop";
+import { Alert, DesktopIcons, Dock, NotificationCentre, Overlays, Spotlight, Toast, Wallpaper } from "./os/Desktop";
+import { Launchpad } from "./os/Launchpad";
+import { PhoneHome } from "./os/PhoneHome";
 
 function Computer() {
   const os = useOS();
@@ -20,6 +22,7 @@ function Computer() {
       <Dock />
       <Launchpad />
       <InstallPrompt />
+      <Alert />
       <Menu />
       <NotificationCentre />
       <Spotlight />

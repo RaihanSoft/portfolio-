@@ -1004,3 +1004,60 @@ body.solid .install { backdrop-filter: none; -webkit-backdrop-filter: none; back
   .install-btns { flex-direction: row; width: 100%; }
   .install-btns .btn { flex: 1; }
 }
+
+/* ---------- dock: drag to rearrange / remove */
+.dock.dragging .tip { display: none; }
+.dock-item.placeholder .dock-icon, .dock-item.placeholder .dot { opacity: 0; }
+.dock-ghost {
+  position: fixed; left: 0; top: 0; z-index: 9600; pointer-events: none;
+  filter: drop-shadow(0 14px 22px rgba(0,0,0,.35)) drop-shadow(0 2px 4px rgba(0,0,0,.2));
+  transition: opacity .2s; will-change: transform;
+}
+.dock-ghost .app-icon { border-radius: 23%; }
+.dock-ghost .dg-label {
+  position: absolute; left: 50%; top: -30px; transform: translateX(-50%) scale(.8);
+  padding: 3px 10px; border-radius: 7px; font: 500 12px/1.4 var(--font, system-ui);
+  background: rgba(30,30,36,.82); color: #fff; white-space: nowrap; opacity: 0;
+  transition: opacity .15s, transform .2s cubic-bezier(.2,.9,.3,1.3);
+}
+.dock-ghost.remove { opacity: .72; }
+.dock-ghost.remove .dg-label { opacity: 1; transform: translateX(-50%) scale(1); }
+.dock-ghost.poof { animation: dock-poof .4s ease-in forwards; }
+@keyframes dock-poof {
+  0% { opacity: .8; filter: blur(0); }
+  40% { opacity: .6; filter: blur(2px) brightness(1.6); }
+  100% { opacity: 0; filter: blur(10px) brightness(2.2); scale: 1.6; }
+}
+
+/* ---------- alert sheet */
+.alert-back {
+  position: fixed; inset: 0; z-index: 9700; display: grid; place-items: center;
+  background: rgba(0,0,0,.18); animation: alert-fade .18s ease-out;
+}
+.alert {
+  width: min(280px, calc(100vw - 40px)); padding: 20px 18px 16px; border-radius: 14px; text-align: center;
+  background: var(--menu-bg, rgba(246,246,248,.92)); color: var(--text);
+  backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6);
+  border: 1px solid rgba(255,255,255,.22);
+  box-shadow: 0 30px 70px -10px rgba(0,0,0,.45), 0 0 0 .5px rgba(0,0,0,.2);
+  animation: alert-pop .26s cubic-bezier(.2,.9,.3,1.2);
+}
+body.dark .alert { background: rgba(44,44,50,.9); border-color: rgba(255,255,255,.12); }
+.alert-ic { width: 58px; height: 58px; margin: 0 auto 12px; }
+.alert-ic .app-icon { border-radius: 23%; }
+.alert b { display: block; font-size: 13.5px; line-height: 1.35; margin-bottom: 6px; }
+.alert p { margin: 0 0 16px; font-size: 12px; line-height: 1.45; opacity: .75; }
+.alert-btns { display: flex; gap: 8px; }
+.alert-btns .btn { flex: 1; justify-content: center; }
+.btn.btn-danger { background: #ff3b30; color: #fff; }
+.btn.btn-danger:hover { filter: brightness(1.08); }
+@keyframes alert-fade { from { opacity: 0; } }
+@keyframes alert-pop { from { opacity: 0; transform: scale(.88); } }
+
+/* ---------- trash: deleted apps */
+.trash-h { margin: 14px 16px 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; opacity: .55; }
+.trash-app { position: relative; }
+.trash-app .fi-img { width: 52px; height: 52px; }
+.trash-app .fi-img .app-icon { border-radius: 23%; }
+.trash-app .btn.small { margin-top: 6px; }
+@media (prefers-reduced-motion: reduce) { .alert, .alert-back, .dock-ghost.poof { animation: none; } }

@@ -53,7 +53,8 @@ export default function Terminal({ arg, nonce }) {
       resume: () => { print("Opening Resume…", "dim"); o.open("preview"); },
       open: (a) => {
         const id = (a[0] || "").toLowerCase();
-        if (APPS[id]) { print(`Opening ${APPS[id].name}…`, "dim"); o.open(id); }
+        if (APPS[id] && !o.isInstalled(id)) print(`open: ${APPS[id].name} was deleted. Put it back from the Trash to use it.`, "err");
+        else if (APPS[id]) { print(`Opening ${APPS[id].name}…`, "dim"); o.open(id); }
         else print(`open: no app named "${a[0] || ""}". Try: ${appIds.join(", ")}`, "err");
       },
       ls: () => printHTML(`<span class="pr2">Experience/</span>  <span class="pr2">Projects/</span>  About.txt  Skills.txt  Resume.pdf`),

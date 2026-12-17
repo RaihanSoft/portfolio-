@@ -1,11 +1,24 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import SITE from "../content";
-import { APPS, short } from "../apps/meta";
+import { APPS, DOCK, short } from "../apps/meta";
 import { WALLS, iconHTML } from "../lib/icons";
 import { store, useIsPhone } from "../lib/util";
 
 const OSCtx = createContext(null);
 export const useOS = () => useContext(OSCtx);
+
+/** Apps that can't be uninstalled or taken out of the Dock (the system needs them). */
+export const PROTECTED = new Set(["finder", "launchpad", "settings", "trash", "about"]);
+/** Apps listed in Launchpad, in their default order. */
+export const LAUNCH_DEFAULT = Object.keys(APPS).filter((k) => !["launchpad", "about"].includes(k));
+
+/** Drop separators at the ends and double separators (left behind when apps are removed). */
+function tidyDock(list) {
+  const out = [];
+  for (const id of list) if (id !== "|" || (out.length && out[out.length - 1] !== "|")) out.push(id);
+  while (out[out.length - 1] === "|") out.pop();
+  return out;
+}
 
 /** Everything System Settings can change (saved in the browser). */
 export const DEFAULT_PREFS = {
@@ -89,6 +102,22 @@ export function OSProvider({ children }) {
 
   /* ---------- overlays & panels */
   const [phase, setPhase] = useState(initialPhase); // boot | lock | sleep | desk
+  // Installed apps, Dock and Launchpad order (saved). Uninstalled apps go to the Trash and can be put back.
+  const [apps, setAppsState] = useState(() => {
+    const saved = store.get("apps", {});
+    const known = (l) => (Array.isArray(l) ? l.filter((id) => id === "|" || APPS[id]) : null);
+    const order = known(saved.order) || [];
+    return {
+      removed: (known(saved.removed) || []).filter((id) => !PROTECTED.has(id)),
+      dock: known(saved.dock) || DOCK,
+      // keep a saved Launchpad order, adding any apps that are new since it was saved
+      order: [...order.filter((id) => LAUNCH_DEFAULT.includes(id)), ...LAUNCH_DEFAULT.filter((id) => !order.includes(id))],
+    };
+  });
+  const setApps = (fn) => setAppsState((a) => { const n = fn(a); store.set("apps", n); return n; });
+  const appsRef = useRef(apps);
+  appsRef.current = apps;
+  const [alertBox, setAlert] = useState(null); // { title, text, icon, ok, okLabel, danger }
   const [installAsk, setInstallAsk] = useState(null); // true = show the Install message now (from the menu)
   const enteredRef = useRef(false);
   const [menu, setMenu] = useState(null); // { key, x, y, items } or { key: "control", x, y, cc: true }
@@ -109,6 +138,10 @@ export function OSProvider({ children }) {
   function open(id, arg) {
     const app = APPS[id];
     if (!app) return;
+    if (appsRef.current.removed.includes(id)) {
+      toast(`${app.name} isn't installed`, "Open the Trash and choose Put Back to reinstall it.", iconHTML("trash"), true);
+      return;
+    }
     closePanels();
     if (app.action === "launchpad") { setSpot(false); setLaunchpad(true); return; }
     if (app.action) { app.action(arg); bounce(id); return; }
@@ -140,6 +173,52 @@ export function OSProvider({ children }) {
   const restoreAll = () => {
     setWins((ws) => ws.map((w) => ({ ...w, min: false, z: ++zRef.current })));
   };
+
+  /* ---------- installing, uninstalling and arranging apps */
+  const isInstalled = (id) => !!APPS[id] && !apps.removed.includes(id);
+  const dockList = tidyDock(apps.dock.filter((id) => id === "|" || isInstalled(id)));
+  const launchList = apps.order.filter(isInstalled);
+  const inDock = (id) => apps.dock.includes(id);
+  const uninstall = (id) => {
+    if (PROTECTED.has(id) || !APPS[id]) return;
+    setWins((ws) => ws.filter((w) => w.id !== id));
+    setApps((a) => ({ ...a, removed: [...new Set([...a.removed, id])] }));
+    toast(`${APPS[id].name} was moved to the Trash`, "Open the Trash and choose Put Back to reinstall it.", iconHTML("trash"), true);
+  };
+  const askUninstall = (id) => {
+    if (PROTECTED.has(id) || !APPS[id]) return;
+    setAlert({
+      icon: iconHTML(id), title: `Delete “${APPS[id].name}”?`,
+      text: "The app will be moved to the Trash. You can put it back from there at any time.",
+      okLabel: "Delete", danger: true, ok: () => uninstall(id),
+    });
+  };
+  const reinstall = (id) => setApps((a) => {
+    if (!a.removed.includes(id)) return a;
+    let dock = a.dock;
+    if (DOCK.includes(id) && !dock.includes(id)) {
+      // put it back next to the app it used to follow, or before the separator/Trash
+      const prev = DOCK.slice(0, DOCK.indexOf(id)).reverse().find((x) => x !== "|" && dock.includes(x));
+      const at = prev ? dock.indexOf(prev) + 1 : 0;
+      dock = [...dock.slice(0, at), id, ...dock.slice(at)];
+    }
+    return { ...a, removed: a.removed.filter((x) => x !== id), dock };
+  });
+  const reinstallAll = () => [...apps.removed].forEach(reinstall);
+  const setDockOrder = (list) => setApps((a) => {
+    // the list shown in the Dock may hide uninstalled apps; keep them where they were
+    const hidden = a.dock.filter((id) => id !== "|" && !list.includes(id));
+    return { ...a, dock: tidyDock([...list, ...hidden.filter((id) => a.removed.includes(id))]) };
+  });
+  const addToDock = (id, at) => setApps((a) => {
+    if (a.dock.includes(id) || !APPS[id]) return a;
+    const firstSep = a.dock.indexOf("|"); // new apps join the end of the main group of apps
+    const i = at ?? (firstSep >= 0 ? firstSep : a.dock.length);
+    return { ...a, dock: tidyDock([...a.dock.slice(0, i), id, ...a.dock.slice(i)]) };
+  });
+  const removeFromDock = (id) => { if (!PROTECTED.has(id)) setApps((a) => ({ ...a, dock: tidyDock(a.dock.filter((x) => x !== id)) })); };
+  const setLaunchOrder = (list) => setApps((a) => ({ ...a, order: [...list, ...a.order.filter((id) => !list.includes(id))] }));
+  const resetApps = () => setApps(() => ({ removed: [], dock: DOCK, order: LAUNCH_DEFAULT }));
 
   /* ---------- appearance actions */
   const setTheme = (t) => { store.set("theme", t); setThemeState(t); };
@@ -219,6 +298,8 @@ export function OSProvider({ children }) {
     phase, setPhase, showLock, unlock, sleep, restart,
     menu, setMenu, nc, setNc, spot, setSpot, toastMsg, setToastMsg, toast, copyEmail,
     launchpad, setLaunchpad, prefs, setPref,
+    apps, isInstalled, dockList, launchList, inDock, uninstall, askUninstall, reinstall, reinstallAll,
+    setDockOrder, addToDock, removeFromDock, setLaunchOrder, resetApps, alertBox, setAlert,
   };
   return <OSCtx.Provider value={value}>{children}</OSCtx.Provider>;
 }

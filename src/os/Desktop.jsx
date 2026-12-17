@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import SITE from "../content";
 import { APPS, DESK, DOCK, links, notes, projects, experience } from "../apps/meta";
 import { FOLDER, SVG, Svg, WALLS, avatarStyle, avatarText, iconHTML, initial, letterIconHTML } from "../lib/icons";
 import { htmlToText, openProps, shortTime, useClock } from "../lib/util";
-import { playChime, useOS } from "./OS";
+import { PROTECTED, playChime, useOS } from "./OS";
 import { PhoneWidgets } from "./Widgets";
 
 /* ---------------------------------------------------------------- wallpaper */
@@ -52,10 +52,11 @@ export function DesktopIcons() {
 }
 
 /* ---------------------------------------------------------------- dock */
-const DOCK_APPS = DOCK.filter((id) => id !== "|");
-const DOCK_SEPS = DOCK.length - DOCK_APPS.length;
+const SEP_W = 11;
 /** Icon size: the size chosen in Settings, shrunk if the screen is too narrow to fit them all. */
-const fitSize = (wanted) => Math.max(30, Math.min(wanted, Math.floor((innerWidth - 40 - 20 - DOCK_SEPS * 10) / DOCK_APPS.length - 6)));
+const fitSize = (wanted, apps, seps) => Math.max(30, Math.min(wanted, Math.floor((innerWidth - 60 - seps * SEP_W) / Math.max(1, apps) - 6)));
+/** Finder always stays first and the Trash last; everything else can be dragged around. */
+const FIXED = new Set(["finder", "trash"]);
 
 export function Dock() {
   const os = useOS();
@@ -67,16 +68,24 @@ export function Dock() {
   const mouseX = useRef(null);
   const maxRef = useRef(1);
   maxRef.current = p.magnify ? p.magnifyAmount : 1;
-  const [size, setSize] = useState(() => fitSize(p.dockSize));
+  const [drag, setDrag] = useState(null); // while dragging an icon: { id, order, out }
+  const dragRef = useRef(null);
+  const flip = useRef(null); // icon positions before a reorder, to animate them to their new place
+  const suppressClick = useRef(false);
+  const [, setVw] = useState(0);
   const [shown, setShown] = useState(!p.dockAutohide);
   const hideTimer = useRef(0);
 
+  const list = drag ? drag.order : os.dockList;
+  const nApps = list.filter((x) => x !== "|").length;
+  const size = fitSize(p.dockSize, nApps, list.length - nApps);
+  const orderKey = list.join(",");
+
   useEffect(() => {
-    const f = () => setSize(fitSize(p.dockSize));
-    f();
+    const f = () => setVw(innerWidth);
     addEventListener("resize", f);
     return () => removeEventListener("resize", f);
-  }, [p.dockSize]);
+  }, []);
 
   // Bounce the icon when an app launches.
   useEffect(() => {
@@ -93,6 +102,7 @@ export function Dock() {
     setShown(!p.dockAutohide);
     if (!p.dockAutohide) return;
     const f = (e) => {
+      if (dragRef.current) return;
       if (e.clientY >= innerHeight - 6) { clearTimeout(hideTimer.current); setShown(true); return; }
       // Hide again once the pointer is well above the dock, even if it never passed over it.
       const top = ref.current ? ref.current.getBoundingClientRect().top : innerHeight - 80;
@@ -116,7 +126,25 @@ export function Dock() {
     const r = requestAnimationFrame(measure);
     document.fonts?.ready.then(measure);
     return () => { cancelAnimationFrame(r); cancelAnimationFrame(frame.current); };
-  }, [size]);
+  }, [size, orderKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // FLIP: icons that moved because of a reorder slide smoothly to their new place.
+  useLayoutEffect(() => {
+    const before = flip.current;
+    flip.current = null;
+    if (!before || !ref.current) return;
+    ref.current.querySelectorAll("[data-key]").forEach((el) => {
+      const old = before.get(el.dataset.key);
+      if (old === undefined) return;
+      const dx = old - el.getBoundingClientRect().left;
+      if (Math.abs(dx) > 0.5) el.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: 260, easing: "cubic-bezier(.2,.85,.25,1)" });
+    });
+  }, [orderKey]);
+  const snapshot = () => {
+    const m = new Map();
+    ref.current?.querySelectorAll("[data-key]").forEach((el) => m.set(el.dataset.key, el.getBoundingClientRect().left));
+    flip.current = m;
+  };
 
   const items = () => [...ref.current.querySelectorAll(".dock-item")];
   const apply = () => {
@@ -132,38 +160,157 @@ export function Dock() {
       it.style.setProperty("--s", s.toFixed(3));
     });
   };
+  const unmagnify = () => {
+    mouseX.current = null;
+    cancelAnimationFrame(frame.current);
+    frame.current = 0;
+    ref.current?.classList.remove("magnify");
+    if (ref.current) items().forEach((it) => it.style.setProperty("--s", 1));
+  };
   const onMouseMove = (e) => {
     clearTimeout(hideTimer.current);
-    if (!base.current || maxRef.current <= 1) return;
+    if (dragRef.current?.started || !base.current || maxRef.current <= 1) return;
     ref.current.classList.add("magnify");
     mouseX.current = e.clientX;
     if (!frame.current) frame.current = requestAnimationFrame(apply);
   };
   const onMouseLeave = () => {
-    mouseX.current = null;
-    cancelAnimationFrame(frame.current);
-    frame.current = 0;
-    ref.current.classList.remove("magnify");
-    items().forEach((it) => it.style.setProperty("--s", 1));
-    if (p.dockAutohide) hideTimer.current = setTimeout(() => setShown(false), 500);
+    unmagnify();
+    if (p.dockAutohide && !dragRef.current) hideTimer.current = setTimeout(() => setShown(false), 500);
   };
+
+  /* ---------- drag to rearrange, drag out to remove */
+  const onPointerDown = (e) => {
+    downItem.current = e.target.closest(".dock-item");
+    const it = downItem.current;
+    if (e.button !== 0 || os.isPhone || !it || FIXED.has(it.dataset.app)) return;
+    const st = { id: it.dataset.app, x0: e.clientX, y0: e.clientY, started: false, out: false, ghost: null, ox: 0, oy: 0, order: os.dockList };
+    dragRef.current = st;
+    const move = (m) => {
+      if (!st.started) {
+        if (Math.hypot(m.clientX - st.x0, m.clientY - st.y0) < 6) return;
+        startDrag(st, it);
+      }
+      dragMove(st, m);
+    };
+    const up = () => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", up);
+      removeEventListener("pointercancel", up);
+      if (st.started) endDrag(st);
+      else dragRef.current = null;
+    };
+    addEventListener("pointermove", move);
+    addEventListener("pointerup", up);
+    addEventListener("pointercancel", up);
+  };
+  function startDrag(st, it) {
+    st.started = true;
+    unmagnify();
+    os.setMenu(null);
+    const r = it.querySelector(".dock-icon").getBoundingClientRect();
+    st.ox = st.x0 - r.left; st.oy = st.y0 - r.top;
+    const g = document.createElement("div");
+    g.className = "dock-ghost";
+    g.innerHTML = iconHTML(st.id) + '<span class="dg-label">Remove</span>';
+    Object.assign(g.style, { width: r.width + "px", height: r.height + "px", transform: `translate(${r.left}px,${r.top}px)` });
+    document.body.appendChild(g);
+    st.ghost = g;
+    setDrag({ id: st.id, order: st.order, out: false });
+  }
+  function dragMove(st, m) {
+    const g = st.ghost, dock = ref.current;
+    g.style.transform = `translate(${m.clientX - st.ox}px,${m.clientY - st.oy}px) scale(1.12)`;
+    const dr = dock.getBoundingClientRect();
+    const out = !PROTECTED.has(st.id) && m.clientY < dr.top - 46;
+    g.classList.toggle("remove", out);
+    // Where would it drop? Count the resting icons (not the dragged one) whose centre is left of the pointer.
+    const without = st.order.filter((x) => x !== st.id);
+    let next;
+    if (out) next = tidy(without);
+    else {
+      const px = m.clientX - dr.left;
+      const els = [...dock.querySelectorAll("[data-key]")].filter((el) => el.dataset.key !== st.id);
+      const centers = new Map(els.map((el) => [el.dataset.key, el.offsetLeft + el.offsetWidth / 2]));
+      const vis = without.map((k, i) => (k === "|" ? "|" + i : k));
+      let idx = vis.filter((k) => (centers.get(k) ?? Infinity) < px).length;
+      const min = without[0] === "finder" ? 1 : 0;
+      let max = without.lastIndexOf("trash");
+      if (max < 0) max = without.length; else if (without[max - 1] === "|") max--;
+      idx = Math.max(min, Math.min(max, idx));
+      next = [...without.slice(0, idx), st.id, ...without.slice(idx)];
+    }
+    if (next.join(",") !== st.order.join(",") || out !== st.out) {
+      snapshot();
+      st.order = next;
+      st.out = out;
+      setDrag({ id: st.id, order: next, out });
+    }
+  }
+  function endDrag(st) {
+    const g = st.ghost;
+    suppressClick.current = true;
+    setTimeout(() => { suppressClick.current = false; }, 0);
+    if (st.out) {
+      // Poof: the icon vanishes in a little cloud and the Dock closes the gap.
+      g.classList.add("poof");
+      setTimeout(() => g.remove(), 420);
+      os.removeFromDock(st.id);
+      setDrag(null);
+      dragRef.current = null;
+      return;
+    }
+    os.setDockOrder(st.order);
+    // Glide the icon into its new slot, then show the real one again.
+    const slot = ref.current.querySelector(`.dock-item[data-app="${st.id}"] .dock-icon`)?.getBoundingClientRect();
+    const land = () => { g.remove(); setDrag(null); dragRef.current = null; };
+    if (!slot) { land(); return; }
+    const a = g.animate([{ transform: g.style.transform }, { transform: `translate(${slot.left}px,${slot.top}px) scale(1)` }], { duration: 220, easing: "cubic-bezier(.2,.85,.25,1)", fill: "forwards" });
+    a.onfinish = land;
+  }
+
   // Icons resize under the cursor, so remember what was pressed in case the release lands elsewhere.
   const onClick = (e) => {
     const b = e.target.closest(".dock-item") || downItem.current;
     downItem.current = null;
-    if (!b) return;
+    if (!b || suppressClick.current || dragRef.current?.started) return;
     const id = b.dataset.app;
     if (os.wins.some((w) => w.id === id && !w.closing)) os.restore(id);
     else os.open(id);
   };
+
+  /* ---------- right-click menu */
   const running = new Set(os.wins.filter((w) => !w.closing).map((w) => w.id));
-  const cls = ["dock", p.dockAutohide && "autohide", p.dockAutohide && !shown && "hidden", !p.dockIndicators && "no-dots"].filter(Boolean).join(" ");
+  const onContextMenu = (e) => {
+    const b = e.target.closest(".dock-item");
+    if (!b) return;
+    e.preventDefault();
+    unmagnify();
+    const id = b.dataset.app, app = APPS[id], isRunning = running.has(id);
+    const menu = [];
+    if (id === "trash") {
+      menu.push({ label: "Open", act: () => os.open("trash") });
+      if (os.apps.removed.length) menu.push({ sep: 1 }, { label: "Put Back All Apps", act: os.reinstallAll });
+    } else {
+      menu.push({ label: isRunning ? "Show" : "Open", act: () => (isRunning ? os.restore(id) : os.open(id)) });
+      if (id === "finder") menu.push({ label: "New Finder Window", act: () => os.open("finder") });
+      if (!PROTECTED.has(id)) {
+        menu.push({ sep: 1 }, { label: "Remove from Dock", act: () => os.removeFromDock(id) }, { label: `Delete “${app.name}”…`, act: () => os.askUninstall(id) });
+      }
+      if (isRunning && !app.action) menu.push({ sep: 1 }, { label: "Quit", act: () => os.close(id) });
+    }
+    const r = b.getBoundingClientRect();
+    const h = menu.reduce((s, m) => s + (m.sep ? 11 : 26), 12);
+    os.setMenu({ key: "ctx", x: r.left + r.width / 2 - 100, y: r.top - h - 10, items: menu });
+  };
+
+  const cls = ["dock", p.dockAutohide && "autohide", p.dockAutohide && !shown && !drag && "hidden", !p.dockIndicators && "no-dots", drag && "dragging"].filter(Boolean).join(" ");
 
   return (
     <nav className={cls} id="dock" ref={ref} style={{ "--base": size + "px" }} onMouseMove={onMouseMove} onMouseLeave={onMouseLeave}
-      onPointerDown={(e) => { downItem.current = e.target.closest(".dock-item"); }} onClick={onClick}>
-      {DOCK.map((id, i) => id === "|" ? <div key={i} className="dock-sep" /> : (
-        <button key={id} className={"dock-item" + (running.has(id) ? " running" : "")} data-app={id} aria-label={APPS[id].name}>
+      onPointerDown={onPointerDown} onClick={onClick} onContextMenu={onContextMenu}>
+      {list.map((id, i) => id === "|" ? <div key={"sep" + i} data-key={"|" + i} className="dock-sep" /> : (
+        <button key={id} data-key={id} className={"dock-item" + (running.has(id) ? " running" : "") + (drag?.id === id ? " placeholder" : "")} data-app={id} aria-label={APPS[id].name}>
           <span className="dock-icon" dangerouslySetInnerHTML={{ __html: iconHTML(id) }} />
           <span className="tip">{APPS[id].name}</span>
           <span className="dot" />
@@ -172,34 +319,40 @@ export function Dock() {
     </nav>
   );
 }
+/** Same clean-up as the OS uses: no separators at the ends or next to each other. */
+function tidy(list) {
+  const out = [];
+  for (const id of list) if (id !== "|" || (out.length && out[out.length - 1] !== "|")) out.push(id);
+  while (out[out.length - 1] === "|") out.pop();
+  return out;
+}
 
-/* ---------------------------------------------------------------- launchpad */
-const LAUNCH_APPS = Object.keys(APPS).filter((k) => !["launchpad", "about"].includes(k));
-export function Launchpad() {
+/* ---------------------------------------------------------------- alert */
+/** A macOS-style confirmation sheet (used before deleting apps or emptying the Trash). */
+export function Alert() {
   const os = useOS();
-  const [q, setQ] = useState("");
-  const [closing, setClosing] = useState(false);
-  useEffect(() => { if (os.launchpad) { setQ(""); setClosing(false); } }, [os.launchpad]);
-  if (!os.launchpad) return null;
-  const close = (then) => { setClosing(true); setTimeout(() => { setClosing(false); os.setLaunchpad(false); then && then(); }, 180); };
-  const list = LAUNCH_APPS.filter((k) => APPS[k].name.toLowerCase().includes(q.trim().toLowerCase()));
+  const a = os.alertBox;
+  const cancel = useRef(null);
+  useEffect(() => {
+    if (!a) return;
+    cancel.current?.focus();
+    const f = (e) => { if (e.key === "Escape") { e.stopPropagation(); os.setAlert(null); } };
+    addEventListener("keydown", f, true);
+    return () => removeEventListener("keydown", f, true);
+  }, [a]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!a) return null;
+  const done = (ok) => { os.setAlert(null); if (ok) a.ok?.(); };
   return (
-    <div className={"launchpad" + (closing ? " out" : "")} onPointerDown={(e) => { if (e.target === e.currentTarget || e.target.classList.contains("lp-grid")) close(); }}>
-      <div className="lp-search">
-        <Svg html={SVG.search} />
-        <input autoFocus placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search apps"
-          onKeyDown={(e) => { if (e.key === "Enter" && list[0]) close(() => os.open(list[0])); }} />
+    <div className="alert-back" onPointerDown={(e) => { if (e.target === e.currentTarget) done(false); }}>
+      <div className="alert" role="alertdialog" aria-modal="true" aria-labelledby="alert-t" aria-describedby="alert-d">
+        {a.icon && <div className="alert-ic" dangerouslySetInnerHTML={{ __html: a.icon }} />}
+        <b id="alert-t">{a.title}</b>
+        {a.text && <p id="alert-d">{a.text}</p>}
+        <div className="alert-btns">
+          <button ref={cancel} className="btn ghost" onClick={() => done(false)}>Cancel</button>
+          <button className={"btn" + (a.danger ? " btn-danger" : "")} onClick={() => done(true)}>{a.okLabel || "OK"}</button>
+        </div>
       </div>
-      <div className="lp-grid">
-        {list.map((k, i) => (
-          <button key={k} className="lp-app" style={{ animationDelay: Math.min(i, 20) * 12 + "ms" }} onClick={() => close(() => os.open(k))}>
-            <span className="lp-icon" dangerouslySetInnerHTML={{ __html: iconHTML(k) }} />
-            <span>{APPS[k].name}</span>
-          </button>
-        ))}
-        {!list.length && <div className="lp-empty">No Results</div>}
-      </div>
-      <div className="lp-dots"><span className="on" /></div>
     </div>
   );
 }
@@ -257,7 +410,7 @@ export function Spotlight() {
   if (!os.spot) return null;
 
   const index = [
-    ...Object.entries(APPS).filter(([k]) => k !== "about").map(([k, a]) => ({ group: "Applications", label: a.name, icon: iconHTML(k), go: () => os.open(k) })),
+    ...Object.entries(APPS).filter(([k]) => k !== "about" && os.isInstalled(k)).map(([k, a]) => ({ group: "Applications", label: a.name, icon: iconHTML(k), go: () => os.open(k) })),
     ...notes.map((n, i) => ({ group: "Notes", label: n.title.replace(/^\W+\s*/u, ""), sub: "Notes", icon: iconHTML("notes"), go: () => os.open("notes", i), text: htmlToText(n.html) })),
     ...projects.map((p, i) => ({ group: "Projects", label: p.title, sub: p.category, icon: iconHTML("photos"), go: () => os.open("photos", i), text: p.summary })),
     ...experience.map((x, i) => ({ group: "Experience", label: `${x.role} · ${x.company}`, sub: x.period, icon: `<div style="width:100%;height:100%">${FOLDER}</div>`, go: () => os.open("finder", "exp:" + i), text: x.bullets.join(" ") })),
@@ -385,33 +538,3 @@ function Sleep() {
 }
 
 /* ---------------------------------------------------------------- phone home screen */
-export function PhoneHome() {
-  const os = useOS();
-  const grid = ["finder", "search", "videos", "spotify", "code", "preview", "terminal", "snake", "memory", "tictactoe", "bricks", "settings", "mail", "linkedin", "facebook"];
-  const dockApps = ["notes", "photos", "messages", "safari"];
-  const App = ({ id }) => (
-    <button className="home-app" onClick={() => os.open(id)}>
-      <span className="ha" dangerouslySetInnerHTML={{ __html: iconHTML(id) }} />
-      <span>{id === "settings" ? "Settings" : APPS[id].name}</span>
-    </button>
-  );
-  return (
-    <div id="home">
-      <div className="home-widget">
-        <div className="avatar" style={avatarStyle()}>{avatarText()}</div>
-        <div><b>{SITE.name}</b><small>{SITE.title}<br />{SITE.status || SITE.location}</small></div>
-      </div>
-      <PhoneWidgets />
-      <div className="home-grid">
-        {grid.map((id) => <App key={id} id={id} />)}
-        {links.filter((l) => !["linkedin", "facebook"].includes(l.name.toLowerCase())).slice(0, 4).map((l) => (
-          <a key={l.name} className="home-app" href={l.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: "none" }}>
-            <span className="ha" dangerouslySetInnerHTML={{ __html: letterIconHTML(l.name) }} />
-            <span>{l.name}</span>
-          </a>
-        ))}
-      </div>
-      <div className="home-dock">{dockApps.map((id) => <App key={id} id={id} />)}</div>
-    </div>
-  );
-}
