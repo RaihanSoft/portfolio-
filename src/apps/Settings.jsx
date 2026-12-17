@@ -7,6 +7,7 @@ import { playChime, useOS } from "../os/OS";
 import { WidgetsPane } from "../os/Widgets";
 import { LOCK_GLYPH, NETWORKS, batteryGlyph, batteryStatus, useBattery, wifiGlyph } from "../lib/system";
 import { useBack } from "../os/Window";
+import { BUILD, LOCAL, checkForUpdate, installUpdate, shortSha } from "../lib/update";
 
 const G = {
   gear: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="5.6" fill="none" stroke="currentColor" stroke-width="3.2" stroke-dasharray="2.3 1.9"/><circle cx="10" cy="10" r="2.3" fill="currentColor"/></svg>',
@@ -122,11 +123,65 @@ function FocusPane({ s }) {
   );
 }
 
+/** Checks GitHub for newer code; locally it can git pull, on the live site it reloads into the newest build. */
+function SoftwareUpdate() {
+  const os = useOS();
+  const [st, setSt] = useState({ state: "idle" }); // idle | checking | current | available | installing | installed | error
+  const [checkedAt, setCheckedAt] = useState(null);
+  const check = async () => {
+    setSt({ state: "checking" });
+    const r = await checkForUpdate().catch((e) => ({ state: "error", error: e.message }));
+    setSt(r);
+    setCheckedAt(new Date());
+  };
+  const install = () => {
+    const go = async () => {
+      setSt((x) => ({ ...x, state: "installing" }));
+      const r = await installUpdate();
+      if (!r.ok) { setSt({ state: "error", error: r.error, during: "install" }); return; }
+      setSt({ state: "installed", ...r });
+      os.toast("Update installed", LOCAL ? "Pulled the latest code from GitHub. Reloading…" : "Reloading with the newest version…", null, true);
+      if (LOCAL && !r.needsInstall) setTimeout(() => location.reload(), 1600);
+    };
+    if (LOCAL && st.dirty) {
+      os.setAlert({ title: "You have uncommitted changes", text: "Git will only update files you haven't changed. If an incoming change touches one of your edited files, the update stops and nothing is lost.", okLabel: "Update Anyway", ok: go });
+    } else go();
+  };
+  const when = (iso) => { if (!iso) return ""; const d = new Date(iso); return d.toLocaleDateString(undefined, { day: "numeric", month: "short" }) + ", " + d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
+  const busy = st.state === "checking" || st.state === "installing";
+  const source = BUILD.repo ? "github.com/" + BUILD.repo : "GitHub";
+
+  let label = "Portfolio OS 2.0", sub = checkedAt ? "Last checked " + checkedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : (LOCAL ? "Pulls new code from " : "Checks ") + source;
+  if (st.state === "checking") sub = "Checking " + source + "…";
+  if (st.state === "current") { label = "Your portfolio is up to date"; sub = "Version " + (st.head || shortSha(BUILD.sha)) + (st.ahead ? " · " + st.ahead + " local commit" + (st.ahead > 1 ? "s" : "") + " not pushed yet" : ""); }
+  if (st.state === "available") { label = LOCAL ? (st.behind + " new update" + (st.behind > 1 ? "s" : "") + " on GitHub") : "A newer version is on GitHub"; sub = "You have " + st.head; }
+  if (st.state === "installing") { label = LOCAL ? "Pulling from GitHub…" : "Updating…"; sub = "Don't close the page"; }
+  if (st.state === "installed") { label = "Update installed"; sub = st.needsInstall ? "Dependencies changed: run npm install, then restart npm run dev" : "Now on " + (st.head || "the latest version") + " · reloading…"; }
+  if (st.state === "error") { label = st.during === "install" ? "The update couldn't be installed" : "Couldn't check for updates"; sub = st.error; }
+
+  return (
+    <Group title="Software Update">
+      <Row label={label} sub={sub}>
+        {st.state === "available"
+          ? <button className="btn" disabled={busy} onClick={install}>{LOCAL ? "Update Now" : "Reload to Update"}</button>
+          : <button className="btn ghost" disabled={busy || st.state === "installed"} onClick={check}>{busy ? <span className="spin" /> : "Check Now"}</button>}
+      </Row>
+      {st.state === "available" && st.commits?.length > 0 && (
+        <div className="upd-list">
+          {st.commits.map((c) => (
+            <div key={c.sha} className="upd-c"><b>{c.msg}</b><small><code>{c.sha}</code> · {when(c.date)}</small></div>
+          ))}
+          {!LOCAL && <p className="upd-note">The live site updates after your host (Vercel, Netlify, GitHub Pages…) finishes deploying this commit.</p>}
+        </div>
+      )}
+      {st.state === "installed" && st.changed?.length > 0 && <div className="upd-list"><p className="upd-note">{st.changed.length} file{st.changed.length > 1 ? "s" : ""} updated: {st.changed.slice(0, 6).join(", ")}{st.changed.length > 6 ? "…" : ""}</p></div>}
+    </Group>
+  );
+}
+
 function GeneralPane({ s }) {
   const os = useOS();
   const now = useClock(1000);
-  const [upd, setUpd] = useState("idle");
-  const check = () => { setUpd("checking"); setTimeout(() => setUpd("done"), 1600); };
   const parts = [["Projects", projects.length * 9, "#0a84ff"], ["Notes", notes.length * 4, "#ffcc00"], ["Experience", experience.length * 6, "#30d158"], ["System", 20, "#8e8e93"]];
   const total = parts.reduce((a, x) => a + x[1], 0) + 40;
   return (
@@ -134,15 +189,11 @@ function GeneralPane({ s }) {
       <Hero s={s} title="General" text="Manage your overall setup and preferences, such as software updates and language." />
       <Group title="About">
         <Row label="Name"><span className="dim selectable">{SITE.name}</span></Row>
-        <Row label="Software"><span className="dim">Portfolio OS 2.0</span></Row>
+        <Row label="Software"><span className="dim">Portfolio OS 2.0{BUILD.sha ? " (" + shortSha(BUILD.sha) + ")" : ""}</span></Row>
         <Row label="Built with"><span className="dim">React + Vite</span></Row>
         <Row label="Display"><span className="dim">{screen.width}×{screen.height}</span></Row>
       </Group>
-      <Group title="Software Update">
-        <Row label={upd === "done" ? "Your portfolio is up to date" : "Portfolio OS 2.0"} sub={upd === "checking" ? "Checking for updates…" : upd === "done" ? "Portfolio OS 2.0" : "Last checked just now"}>
-          <button className="btn ghost" disabled={upd === "checking"} onClick={check}>{upd === "checking" ? <span className="spin" /> : "Check Now"}</button>
-        </Row>
-      </Group>
+      <SoftwareUpdate />
       <Group title="Storage">
         <div className="storage">
           <div className="st-bar">{parts.map(([n, v, c]) => <span key={n} style={{ width: (v / total) * 100 + "%", background: c }} title={n} />)}</div>
