@@ -96,6 +96,7 @@ export default function Code() {
   const [tabs, setTabs] = useState(["README.md"]);
   const [active, setActive] = useState("README.md");
   const [view, setView] = useState("files");
+  const [sideOpen, setSideOpen] = useState(true); // like VS Code: click the active icon to hide the sidebar
   const [open, setOpen] = useState({ profile: true, data: true });
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
@@ -187,10 +188,10 @@ export default function Code() {
   );
 
   return (
-    <div className="vscode">
+    <div className={"vscode" + (sideOpen ? "" : " no-side")}>
       <div className="vs-activity">
         {[["files", "Explorer"], ["search", "Search"], ["git", "Source Control"], ["ext", "Extensions"]].map(([k, t]) => (
-          <button key={k} title={t} className={view === k ? "on" : ""} onClick={() => setView(k)}>
+          <button key={k} title={t} className={view === k && sideOpen ? "on" : ""} onClick={() => { if (view === k) setSideOpen((o) => !o); else { setView(k); setSideOpen(true); } }}>
             <Svg html={I[k]} />{k === "git" && changed.length > 0 && <span className="vs-count">{changed.length}</span>}
           </button>
         ))}
@@ -199,10 +200,10 @@ export default function Code() {
         <button title="Settings" data-open="settings" data-arg="appearance"><Svg html={I.gear} /></button>
       </div>
 
-      <aside className="vs-side">
+      <aside className="vs-side" hidden={!sideOpen}>
         {view === "files" && (
           <>
-            <div className="vs-head">EXPLORER<button title="New File…" onClick={() => { setCreating(true); setView("files"); }}><Svg html={I.plus} /></button></div>
+            <div className="vs-head">EXPLORER<button title="New File…" onClick={() => { setCreating(true); (setView("files"), setSideOpen(true)); }}><Svg html={I.plus} /></button></div>
             <div className="vs-section"><Svg html={I.chev} /> {slug(short).toUpperCase() || "PORTFOLIO"}</div>
             {creating && (
               <div className="vs-new">
@@ -288,7 +289,7 @@ export default function Code() {
             <h2>Code</h2><p>Editing evolved — for {short}'s portfolio</p>
             <div className="vs-start">
               <b>Start</b>
-              <a onClick={() => { setView("files"); setCreating(true); }}>New File…</a>
+              <a onClick={() => { (setView("files"), setSideOpen(true)); setCreating(true); }}>New File…</a>
               <a onClick={() => openFile("README.md")}>Open README.md</a>
               <a onClick={() => openFile("profile/contact.ts")}>Open contact.ts</a>
             </div>

@@ -64,6 +64,18 @@ export default function Window({ win }) {
     }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Tell the app how wide its window is (data-w="m" under 760px, "s" under 560px) so layouts can adapt.
+  useEffect(() => {
+    const e = el.current;
+    if (!e || os.isPhone || !window.ResizeObserver) { if (e) delete e.dataset.w; return; }
+    const ro = new ResizeObserver(([en]) => {
+      const w = en.contentRect.width, v = w < 560 ? "s" : w < 760 ? "m" : "";
+      if ((e.dataset.w || "") !== v) { if (v) e.dataset.w = v; else delete e.dataset.w; }
+    });
+    ro.observe(e);
+    return () => ro.disconnect();
+  }, [os.isPhone]);
+
   // Minimise into the dock / restore out of it.
   useEffect(() => {
     const e = el.current;
@@ -237,7 +249,7 @@ export default function Window({ win }) {
           setTiled(null);
         }
       }
-      e.style.left = Math.min(innerWidth - 80, Math.max(80 - e.offsetWidth, ox + m.clientX - sx)) + "px";
+      e.style.left = Math.min(innerWidth - 120, Math.max(120 - e.offsetWidth, ox + m.clientX - sx)) + "px";
       e.style.top = Math.min(innerHeight - 60, Math.max(MB, oy + m.clientY - sy)) + "px";
       const z = app.fixed ? null : dropZone(m.clientX, m.clientY);
       if (z !== zone) { zone = z; showPreview(z); }
@@ -251,18 +263,67 @@ export default function Window({ win }) {
     addEventListener("pointerup", up);
   }
 
+  /**
+   * Resize from any edge or corner. When the window is tiled, the border it shares with
+   * other tiled windows moves them too (like dragging the divider between macOS tiles).
+   */
   function startResize(ev, dir) {
     ev.preventDefault();
     ev.stopPropagation();
     const e = el.current, sx = ev.clientX, sy = ev.clientY;
-    const o = { l: e.offsetLeft, w: e.offsetWidth, h: e.offsetHeight };
+    const MINW = 320, MINH = 220, G = 8;
+    const box = (w) => ({ el: w, x: w.offsetLeft, y: w.offsetTop, w: w.offsetWidth, h: w.offsetHeight });
+    const me = box(e);
+    const others = tiledRef.current ? [...document.querySelectorAll(".win.tiled")].filter((w) => w !== e && !w.hidden).map(box) : [];
+    const near = (a, b) => Math.abs(a - b) <= 3;
+    // For each edge being dragged: the windows that move with it and how ("end" = right/bottom side moves, "start" = left/top side moves).
+    const groups = dir.split("").map((d) => {
+      const x = d === "e" || d === "w";
+      const pos = (b) => (x ? b.x : b.y), size = (b) => (x ? b.w : b.h);
+      const items = [];
+      if (d === "e" || d === "s") {
+        const edge = pos(me) + size(me);
+        items.push({ b: me, mode: "end" });
+        for (const o of others) {
+          if (near(pos(o) + size(o), edge)) items.push({ b: o, mode: "end" });
+          else if (near(pos(o), edge + G)) items.push({ b: o, mode: "start" });
+        }
+      } else {
+        const edge = pos(me);
+        items.push({ b: me, mode: "start" });
+        for (const o of others) {
+          if (near(pos(o), edge)) items.push({ b: o, mode: "start" });
+          else if (near(pos(o) + size(o), edge - G)) items.push({ b: o, mode: "end" });
+        }
+      }
+      // How far the edge may move before any window gets too small (or leaves the screen).
+      const min = x ? MINW : MINH;
+      let lo = -Infinity, hi = Infinity;
+      for (const { b, mode } of items) {
+        if (mode === "end") lo = Math.max(lo, min - size(b));
+        else hi = Math.min(hi, size(b) - min);
+      }
+      if (!x && d === "n") lo = Math.max(lo, MB - me.y);
+      if (!x && d === "s") hi = Math.min(hi, innerHeight - 4 - (me.y + me.h));
+      return { x, items, lo, hi };
+    });
+    e.classList.remove("maxing");
+    document.body.classList.add("win-resizing");
     const move = (m) => {
-      const dx = m.clientX - sx, dy = m.clientY - sy;
-      if (dir.includes("e")) e.style.width = Math.max(320, o.w + dx) + "px";
-      if (dir.includes("s")) e.style.height = Math.max(220, Math.min(innerHeight - e.offsetTop - 4, o.h + dy)) + "px";
-      if (dir === "w") { const nw = Math.max(320, o.w - dx); e.style.width = nw + "px"; e.style.left = o.l + (o.w - nw) + "px"; }
+      for (const g of groups) {
+        const d = Math.max(g.lo, Math.min(g.hi, g.x ? m.clientX - sx : m.clientY - sy));
+        for (const { b, mode } of g.items) {
+          const st = b.el.style;
+          if (g.x) { if (mode === "end") st.width = b.w + d + "px"; else { st.left = b.x + d + "px"; st.width = b.w - d + "px"; } }
+          else if (mode === "end") st.height = b.h + d + "px";
+          else { st.top = b.y + d + "px"; st.height = b.h - d + "px"; }
+        }
+      }
     };
-    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+      document.body.classList.remove("win-resizing");
+    };
     addEventListener("pointermove", move);
     addEventListener("pointerup", up);
   }
@@ -297,10 +358,14 @@ export default function Window({ win }) {
       </div>
       {!app.fixed && (
         <>
+          <div className="rz rz-n" data-rz="n" />
           <div className="rz rz-e" data-rz="e" />
           <div className="rz rz-s" data-rz="s" />
           <div className="rz rz-w" data-rz="w" />
+          <div className="rz rz-ne" data-rz="ne" />
+          <div className="rz rz-nw" data-rz="nw" />
           <div className="rz rz-se" data-rz="se" />
+          <div className="rz rz-sw" data-rz="sw" />
         </>
       )}
       <div className="home-ind" />

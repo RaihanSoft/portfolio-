@@ -56,7 +56,7 @@ export function arrange(kind, id, wins) {
 
 /** Which tile a window dragged to this pointer position would drop into (macOS: edges and corners; top edge fills). */
 export function dropZone(x, y) {
-  const E = 4, C = 70; // edge threshold, corner size
+  const E = 10, C = 90; // how close to an edge counts, and how big the corners are
   const atL = x <= E, atR = x >= innerWidth - E - 1, atT = y <= MB + 1;
   if (atL || atR) {
     if (y < MB + C) return atL ? "tl" : "tr";
