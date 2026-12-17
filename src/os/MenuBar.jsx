@@ -1,4 +1,5 @@
 import { useLayoutEffect, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { APPS, short } from "../apps/meta";
 import { SVG, Svg, WALLS, initial } from "../lib/icons";
 import { shortTime, useClock } from "../lib/util";
@@ -114,6 +115,7 @@ export default function MenuBar() {
     onClick: (e) => { e.stopPropagation(); openKey === key ? os.setMenu(null) : openMenu(key, e.currentTarget); },
     onMouseEnter: (e) => { if (openKey && openKey !== key && openKey !== "ctx") openMenu(key, e.currentTarget); },
   });
+  const hud = useWheelLevels();
   const cls = (key, extra) => ["mb-item", extra, openKey === key && "open"].filter(Boolean).join(" ");
   const appOpen = os.isPhone && os.wins.some((w) => !w.min && !w.closing);
   const p = os.prefs;
@@ -136,14 +138,15 @@ export default function MenuBar() {
       <div className="mb-right">
         {os.focusMode && <span className="mb-icon mb-hide" title="Focus is on"><Svg html={SVG.focus} /></span>}
         {p.showBluetooth && <span className={"mb-icon mb-hide" + (p.bluetooth ? "" : " off")} title="Bluetooth"><Svg html={SVG.bt} /></span>}
-        {p.showDisplay !== false && <button className={cls("display", "mb-icon mb-hide")} aria-label={"Display brightness " + Math.round(os.bright * 100) + "%"} title="Display" {...btnProps("display")}><Svg html={BRIGHT_GLYPH} /></button>}
-        {p.showSound !== false && <button className={cls("sound", "mb-icon mb-hide")} aria-label={p.volume > 0 ? "Volume " + Math.round(p.volume * 100) + "%" : "Sound muted"} title="Sound" {...btnProps("sound")}><Svg html={volumeGlyph(p.volume)} /></button>}
+        {p.showDisplay !== false && <button className={cls("display", "mb-icon mb-hide")} data-wheel="bright" aria-label={"Display brightness " + Math.round(os.bright * 100) + "%"} title={"Display: " + Math.round(os.bright * 100) + "% (scroll to change)"} {...btnProps("display")}><Svg html={BRIGHT_GLYPH} /></button>}
+        {p.showSound !== false && <button className={cls("sound", "mb-icon mb-hide")} data-wheel="volume" aria-label={p.volume > 0 ? "Volume " + Math.round(p.volume * 100) + "%" : "Sound muted"} title={(p.volume > 0 ? "Sound: " + Math.round(p.volume * 100) + "%" : "Sound: Muted") + " (scroll to change)"} {...btnProps("sound")}><Svg html={volumeGlyph(p.volume)} /></button>}
         <button className={cls("battery", "mb-icon mb-hide mb-batt")} aria-label={batt.supported ? `Battery ${pct}%` : "Battery"} title={batt.supported ? `Battery: ${pct}%` : "Battery"} {...btnProps("battery")}>
           {p.batteryPct && batt.supported && <span className="pct">{pct}%</span>}<Svg html={batteryGlyph(batt.level, batt.charging, p.lowPower)} />
         </button>
         <button className={cls("wifi", "mb-icon" + (p.wifi ? "" : " off"))} aria-label={p.wifi ? `Wi-Fi: ${p.wifiNet || "Home"}` : "Wi-Fi: Off"} title={p.wifi ? `Wi-Fi: ${p.wifiNet || "Home"}` : "Wi-Fi: Off"} {...btnProps("wifi")}><Svg html={SVG.wifi} /></button>
         <button className="mb-item mb-icon" data-menu="search" aria-label="Spotlight" onClick={(e) => { e.stopPropagation(); os.setMenu(null); os.setSpot(true); }}><Svg html={SVG.search} /></button>
         <button className={cls("control", "mb-icon")} aria-label="Control Centre" {...btnProps("control")}><Svg html={SVG.cc} /></button>
+        {hud}
         <button className="mb-item" id="clock" aria-label="Notification Centre" onClick={(e) => { e.stopPropagation(); os.setMenu(null); os.setNc(!os.nc); }}>{os.isPhone ? "" : clock}</button>
       </div>
     </header>
@@ -220,10 +223,69 @@ function WifiMenu() {
   );
 }
 
+/**
+ * Scroll over the Sound or Display icon (or their sliders) to change the level, like a Mac.
+ * A small on-screen indicator shows the new level and percentage while it changes.
+ */
+function useWheelLevels() {
+  const os = useOS();
+  const live = useRef(os);
+  live.current = os;
+  const [hud, setHud] = useState(null); // { kind, value, on }
+  useEffect(() => {
+    let acc = 0, accKind = "", popT = 0, hideT = 0;
+    const onWheel = (e) => {
+      const el = e.target.closest?.("[data-wheel]");
+      if (!el) return;
+      e.preventDefault();
+      const kind = el.dataset.wheel;
+      if (kind !== accKind) { acc = 0; accKind = kind; }
+      // Mouse wheels move ~100 per notch; trackpads send many small deltas, so add them up.
+      const dy = (Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : -e.deltaX) * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+      let steps;
+      if (Math.abs(dy) >= 50) { steps = Math.sign(dy); acc = 0; } // one mouse-wheel notch = one step
+      else {
+        acc += dy; // trackpad: small deltas add up
+        steps = Math.trunc(acc / 50);
+        if (!steps) return;
+        acc -= steps * 50;
+      }
+      const o = live.current, delta = -steps * 0.05; // scroll up = louder / brighter, 5% a step
+      let value;
+      if (kind === "volume") {
+        value = Math.max(0, Math.min(1, Math.round(((+o.prefs.volume || 0) + delta) * 20) / 20));
+        o.setPref("volume", value);
+        if (value > 0) o.setPref("volPrev", value);
+        clearTimeout(popT);
+        popT = setTimeout(() => playPop(value), 140);
+      } else {
+        value = Math.max(0.4, Math.min(1, Math.round((o.bright + delta) * 20) / 20));
+        o.setBright(value);
+      }
+      setHud({ kind, value, on: true });
+      clearTimeout(hideT);
+      hideT = setTimeout(() => setHud((h) => h && { ...h, on: false }), 1400);
+    };
+    document.addEventListener("wheel", onWheel, { passive: false });
+    return () => { document.removeEventListener("wheel", onWheel); clearTimeout(popT); clearTimeout(hideT); };
+  }, []);
+  if (!hud) return null;
+  const pct = Math.round(hud.value * 100);
+  const icon = hud.kind === "volume" ? volumeGlyph(hud.value) : BRIGHT_GLYPH;
+  return createPortal(
+    <div className={"level-hud" + (hud.on ? " on" : "")} role="status" aria-live="polite">
+      <span className="lh-ic"><Svg html={icon} /></span>
+      <span className="lh-bar"><span style={{ width: pct + "%" }} /></span>
+      <b>{hud.kind === "volume" && pct === 0 ? "Muted" : pct + "%"}</b>
+    </div>,
+    document.body,
+  );
+}
+
 /** A slider row like macOS: an icon (that can be a button) and the slider. */
-function SliderRow({ icon, onIcon, iconLabel, value, min = 0, max = 100, label, onChange, onDone }) {
+function SliderRow({ icon, onIcon, iconLabel, value, min = 0, max = 100, label, onChange, onDone, wheel }) {
   return (
-    <div className="mp-slider">
+    <div className="mp-slider" data-wheel={wheel}>
       {onIcon ? <button className="mp-sl-ic" aria-label={iconLabel} onClick={onIcon}><Svg html={icon} /></button> : <span className="mp-sl-ic"><Svg html={icon} /></span>}
       <input className="cc-slider" type="range" min={min} max={max} value={value} aria-label={label}
         onChange={(e) => onChange(+e.target.value)} onPointerUp={onDone} onKeyUp={onDone} />
@@ -248,7 +310,7 @@ function SoundMenu() {
     <>
       <div className="mp-head"><b>Sound</b><span className="dim">{vol.v > 0 ? Math.round(vol.v * 100) + "%" : "Muted"}</span></div>
       <SliderRow icon={volumeGlyph(vol.v)} onIcon={vol.toggleMute} iconLabel={vol.v > 0 ? "Mute" : "Unmute"} label="Output volume"
-        value={Math.round(vol.v * 100)} onChange={(x) => vol.set(x / 100)} onDone={() => playPop(vol.v)} />
+        value={Math.round(vol.v * 100)} onChange={(x) => vol.set(x / 100)} onDone={() => playPop(vol.v)} wheel="volume" />
       <div className="mp-label">Output</div>
       <div className="mp-net on mp-dev"><span className="mp-ic"><Svg html={volumeGlyph(0.9)} /></span><span className="mp-name">Portfolio Speakers</span></div>
       <div className="sep" />
@@ -265,7 +327,7 @@ function DisplayMenu() {
   return (
     <>
       <div className="mp-head"><b>Display</b><span className="dim">{Math.round(os.bright * 100)}%</span></div>
-      <SliderRow icon={BRIGHT_GLYPH} label="Brightness" min={40} value={Math.round(os.bright * 100)} onChange={(x) => os.setBright(x / 100)} />
+      <SliderRow icon={BRIGHT_GLYPH} label="Brightness" min={40} value={Math.round(os.bright * 100)} onChange={(x) => os.setBright(x / 100)} wheel="bright" />
       <div className="sep" />
       <div className="mp-row"><span>Night Shift<small>Warmer colours, easier on the eyes</small></span><MiniSwitch on={!!p.nightShift} label="Night Shift" onChange={(x) => os.setPref("nightShift", x)} /></div>
       <div className="mp-row"><span>Dark Mode</span><MiniSwitch on={os.isDark} label="Dark Mode" onChange={() => os.toggleDark()} /></div>
@@ -319,12 +381,12 @@ function ControlCentre() {
         </div>
       </div>
       <div className="cc-tile">
-        <div className="cc-label">Display</div>
-        <input className="cc-slider" type="range" min="40" max="100" value={Math.round(os.bright * 100)} aria-label="Brightness" onChange={(e) => os.setBright(e.target.value / 100)} />
+        <div className="cc-label">Display<span className="cc-pct">{Math.round(os.bright * 100)}%</span></div>
+        <input className="cc-slider" data-wheel="bright" type="range" min="40" max="100" value={Math.round(os.bright * 100)} aria-label="Brightness" onChange={(e) => os.setBright(e.target.value / 100)} />
       </div>
       <div className="cc-tile">
-        <div className="cc-label">Sound</div>
-        <input className="cc-slider" type="range" min="0" max="100" value={Math.round((+os.prefs.volume || 0) * 100)} aria-label="Volume"
+        <div className="cc-label">Sound<span className="cc-pct">{(+os.prefs.volume || 0) > 0 ? Math.round(os.prefs.volume * 100) + "%" : "Muted"}</span></div>
+        <input className="cc-slider" data-wheel="volume" type="range" min="0" max="100" value={Math.round((+os.prefs.volume || 0) * 100)} aria-label="Volume"
           onChange={(e) => { const x = e.target.value / 100; os.setPref("volume", x); if (x > 0) os.setPref("volPrev", x); }} onPointerUp={() => playPop(+os.prefs.volume)} />
       </div>
       <div className="cc-tile">
