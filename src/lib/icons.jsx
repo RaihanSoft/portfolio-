@@ -1,5 +1,6 @@
 import SITE from "../content";
 import { esc } from "./util";
+import { GAME_ICONS } from "../apps/games/icons";
 
 /** Renders an SVG/HTML string without adding a layout box. */
 export const Svg = ({ html }) => <span className="svgw" dangerouslySetInnerHTML={{ __html: html }} />;
@@ -51,6 +52,7 @@ const ICONS = {
   linkedin: { bg: "linear-gradient(160deg,#1a7ad8,#0a58a8)", svg: '<svg viewBox="0 0 24 24"><text x="12" y="17" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="13.5" fill="#fff">in</text></svg>' },
   facebook: { bg: "linear-gradient(160deg,#2f8cff,#1360d9)", svg: '<svg viewBox="0 0 24 24"><text x="13" y="20" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="19" fill="#fff">f</text></svg>' },
   about: { bg: "linear-gradient(135deg,#0a84ff,#5e5ce6)", letter: true },
+  ...GAME_ICONS,
 };
 
 const short = SITE.short || SITE.name || "Me";

@@ -4,6 +4,8 @@ import { experience, notes, projects, short } from "./meta";
 import { SVG, Svg, WALLS, avatarStyle, avatarText } from "../lib/icons";
 import { useClock, useIsPhone } from "../lib/util";
 import { playChime, useOS } from "../os/OS";
+import { WidgetsPane } from "../os/Widgets";
+import { LOCK_GLYPH, NETWORKS, batteryGlyph, batteryStatus, useBattery, wifiGlyph } from "../lib/system";
 import { useBack } from "../os/Window";
 
 const G = {
@@ -22,9 +24,11 @@ const SECS = [
   { id: "appearance", label: "Appearance", ic: G.appearance, bg: "#1c1c1e" },
   { id: "wallpaper", label: "Wallpaper", ic: SVG.photo, bg: "#32ade6" },
   { id: "dock", label: "Desktop & Dock", ic: G.dock, bg: "#1c1c1e" },
+  { id: "widgets", label: "Widgets", ic: '<svg viewBox="0 0 20 20" fill="currentColor"><rect x="3" y="3" width="6" height="6" rx="1.6"/><rect x="11" y="3" width="6" height="6" rx="1.6"/><rect x="3" y="11" width="14" height="6" rx="1.6"/></svg>', bg: "#5e5ce6" },
   { id: "menubar", label: "Menu Bar", ic: G.menubar, bg: "#0a84ff" },
   { id: "displays", label: "Displays", ic: SVG.desk, bg: "#0a84ff", gap: true },
   { id: "sound", label: "Sound", ic: G.sound, bg: "#ff375f" },
+  { id: "battery", label: "Battery", ic: batteryGlyph(0.8), bg: "#34c759" },
 ];
 const ACCENTS = [
   ["Blue", "#0a84ff"], ["Purple", "#bf5af2"], ["Pink", "#ff375f"], ["Red", "#ff453a"],
@@ -61,7 +65,10 @@ function reset() {
 /* ---------- panes */
 function WifiPane({ s }) {
   const os = useOS(), p = os.prefs;
-  const nets = ["Studio 5G", "Coffee House", "Neighbour-Guest", "Library Free Wi-Fi"];
+  const [joining, setJoining] = useState(null);
+  const current = NETWORKS.find((n) => n.name === (p.wifiNet || "Home")) || NETWORKS[0];
+  const join = (n) => { setJoining(n.name); setTimeout(() => { setJoining(null); os.setPref("wifiNet", n.name); }, 900); };
+  const glyphs = (n) => <span className="net-glyphs">{n.secure && <span className="lk"><Svg html={LOCK_GLYPH} /></span>}<Svg html={wifiGlyph(n.strength)} /></span>;
   return (
     <>
       <Hero s={s} title="Wi-Fi" text="Set up Wi-Fi to connect the portfolio to the internet. Videos, Spotify and web search need it.">
@@ -70,10 +77,14 @@ function WifiPane({ s }) {
       {p.wifi ? (
         <>
           <Group>
-            <Row label={<span className="net"><span className="net-ok">✓</span>Home</span>} sub="Connected"><span className="dim">Secure · Strong</span></Row>
+            <Row label={<span className="net"><span className="net-ok">✓</span>{current.name}</span>} sub="Connected">{glyphs(current)}</Row>
           </Group>
           <Group title="Other Networks">
-            {nets.map((n, i) => <Row key={n} label={n}><span className="dim">{i % 2 ? "Open" : "Secure"}</span></Row>)}
+            {NETWORKS.filter((n) => n.name !== current.name).map((n) => (
+              <Row key={n.name} label={n.name} sub={n.secure ? "Secure" : "Open network"}>
+                {glyphs(n)}{joining === n.name ? <span className="spin" /> : <button className="btn ghost small" disabled={!!joining} onClick={() => join(n)}>Connect</button>}
+              </Row>
+            ))}
           </Group>
         </>
       ) : <div className="set-empty">Wi-Fi is turned off.</div>}
@@ -258,7 +269,28 @@ function SoundPane({ s }) {
   );
 }
 
-const PANES = { wifi: WifiPane, bluetooth: BluetoothPane, focus: FocusPane, general: GeneralPane, appearance: AppearancePane, wallpaper: WallpaperPane, dock: DockPane, menubar: MenuBarPane, displays: DisplaysPane, sound: SoundPane };
+function BatteryPane({ s }) {
+  const os = useOS(), p = os.prefs;
+  const b = useBattery();
+  const pct = Math.round(b.level * 100);
+  return (
+    <>
+      <Hero s={s} title="Battery" text={b.supported ? `${pct}% · ${batteryStatus(b)}` : batteryStatus(b)} />
+      {b.supported && (
+        <Group title="Battery Level">
+          <div className="storage"><div className="st-bar"><span style={{ width: pct + "%", background: b.charging ? "#34c759" : p.lowPower ? "#ffcc00" : pct <= 20 ? "#ff3b30" : "var(--accent)" }} /></div>
+            <div className="st-legend"><span>Power Source: {b.charging ? "Power Adapter" : "Battery"}</span></div></div>
+        </Group>
+      )}
+      <Group title="Energy">
+        <Row label="Low Power Mode" sub="Turns off transparency and the genie effect to save energy"><Switch on={!!p.lowPower} onChange={(v) => os.setPref("lowPower", v)} /></Row>
+        <Row label="Show battery percentage in the menu bar"><Switch on={!!p.batteryPct} onChange={(v) => os.setPref("batteryPct", v)} /></Row>
+      </Group>
+    </>
+  );
+}
+
+const PANES = { widgets: ({ s }) => <><Hero s={s} title="Widgets" text="Live weather, clock, calendar and more on your desktop. Drag them anywhere, or right-click the desktop and choose Edit Widgets." /><WidgetsPane /></>, battery: BatteryPane, wifi: WifiPane, bluetooth: BluetoothPane, focus: FocusPane, general: GeneralPane, appearance: AppearancePane, wallpaper: WallpaperPane, dock: DockPane, menubar: MenuBarPane, displays: DisplaysPane, sound: SoundPane };
 const ALIASES = { "desktop": "dock", "desktop & dock": "dock", about: "general" };
 
 export default function Settings({ arg, nonce }) {

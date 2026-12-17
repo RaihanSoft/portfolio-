@@ -36,8 +36,8 @@ export default function Window({ win }) {
   const wasMin = useRef(false);
   const animTok = useRef(0);
   // The magic-lamp effect is used on desktop unless Settings picked Scale or the system asks for less motion.
-  const useGenie = () => !os.isPhone && os.prefs.winEffect !== "scale" && !prefersReducedMotion();
-  const genieClose = win.closing && useGenie();
+  const genieOn = () => !os.isPhone && !os.prefs.lowPower && os.prefs.winEffect !== "scale" && !prefersReducedMotion();
+  const genieClose = win.closing && genieOn();
 
   // Starting size and position (kept on the DOM node so dragging stays smooth).
   useLayoutEffect(() => {
@@ -46,21 +46,31 @@ export default function Window({ win }) {
     const off = (win.cascade % 6) * 26;
     const left = Math.max(10, Math.round((vw - W) / 2 - 140 + off + (Object.keys(APPS).indexOf(win.id) % 3) * 40));
     const top = Math.max(MB + 10, Math.round((vh - H) / 2 - 50 + off));
-    Object.assign(el.current.style, { left: left + "px", top: top + "px", width: W + "px", height: H + "px" });
+    const e = el.current;
+    Object.assign(e.style, { left: left + "px", top: top + "px", width: W + "px", height: H + "px" });
+    // Open with the magic lamp: the window pours out of its dock icon.
+    if (genieOn()) {
+      const tok = ++animTok.current;
+      e.style.animation = "none";
+      const done = genie(e, dockTarget(win.id), { reverse: true, duration: 560 });
+      e.style.visibility = "hidden";
+      done.then(() => { if (animTok.current === tok) e.style.visibility = ""; setNoanim(true); });
+    }
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Minimise into the dock / restore out of it.
   useEffect(() => {
     const e = el.current;
     let t;
-    const tok = ++animTok.current;
-    if (win.min && !wasMin.current && useGenie()) {
+    // Only a real change of state starts (and so supersedes) an animation; the first run on mount must not.
+    const tok = !!win.min !== wasMin.current ? ++animTok.current : animTok.current;
+    if (win.min && !wasMin.current && genieOn()) {
       setNoanim(true);
       Object.assign(e.style, { transition: "", transform: "", opacity: "" });
       const done = genie(e, dockTarget(win.id));
       e.style.visibility = "hidden";
       done.then(() => { if (animTok.current === tok) { e.hidden = true; e.style.visibility = ""; } });
-    } else if (!win.min && wasMin.current && useGenie()) {
+    } else if (!win.min && wasMin.current && genieOn()) {
       Object.assign(e.style, { transition: "", transform: "", opacity: "", visibility: "hidden" });
       e.hidden = false;
       genie(e, dockTarget(win.id), { reverse: true }).then(() => { if (animTok.current === tok) e.style.visibility = ""; });
@@ -80,7 +90,7 @@ export default function Window({ win }) {
       e.style.opacity = "";
       t = setTimeout(() => { e.style.transition = ""; }, 400);
     }
-    wasMin.current = win.min;
+    wasMin.current = !!win.min;
     return () => clearTimeout(t);
   }, [win.min, win.id]);
 

@@ -10,6 +10,9 @@ import Snake from "./Snake";
 import Terminal from "./Terminal";
 import { AboutSite, Trash } from "./Small";
 import { Search, Spotify, Videos } from "./Web";
+import Memory from "./games/Memory";
+import TicTacToe from "./games/TicTacToe";
+import Bricks from "./games/Bricks";
 
 /** Which React component draws each app's window (names and sizes live in meta.js). */
 export const APP_COMPONENTS = {
@@ -25,6 +28,9 @@ export const APP_COMPONENTS = {
   code: Code,
   terminal: Terminal,
   snake: Snake,
+  memory: Memory,
+  tictactoe: TicTacToe,
+  bricks: Bricks,
   settings: Settings,
   trash: Trash,
   about: AboutSite,

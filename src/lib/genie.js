@@ -11,7 +11,9 @@
  * so the caller can hide the real window right after calling this.
  */
 const clamp = (x) => Math.max(0, Math.min(1, x));
-const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+// Smootherstep: zero speed and zero acceleration at both ends, so the motion has no jolt
+// when it starts or stops, and it looks the same played forwards (close) or backwards (open).
+const ease = (x) => x * x * x * (x * (x * 6 - 15) + 10);
 
 /** Copies the live state cloneNode() leaves behind: form values, canvases, scroll offsets. */
 function snapshot(el) {
@@ -28,6 +30,8 @@ function snapshot(el) {
 function makeClone(el) {
   const c = el.cloneNode(true);
   c.removeAttribute("id");
+  c.removeAttribute("role");
+  c.removeAttribute("aria-label");
   c.classList.remove("closing", "maxing", "minimizing");
   c.classList.add("genie-clone");
   // Iframes would load their page again, 30 times over; show a plain panel instead.
@@ -50,20 +54,24 @@ function restoreState(clone, snap) {
   for (const [i, t, l] of snap.scrolls) if (all[i]) { all[i].scrollTop = t; all[i].scrollLeft = l; }
 }
 
-export function genie(el, target, { reverse = false, duration = 560 } = {}) {
+export function genie(el, target, { reverse = false, duration = 600 } = {}) {
   return new Promise((resolve) => {
     const r = el.getBoundingClientRect();
     const W = el.offsetWidth, H = el.offsetHeight;
     if (!W || !H || !target) { resolve(); return; }
 
-    const N = Math.max(24, Math.min(90, Math.round(H / 5)));
+    // Thin enough to look continuous (each strip is skewed along the curve), few enough to build quickly.
+    const N = Math.max(20, Math.min(48, Math.round(H / 10)));
     const h = H / N;
     const layer = document.createElement("div");
     layer.className = "genie-layer";
+    layer.setAttribute("aria-hidden", "true");
+    layer.inert = true;
     layer.style.zIndex = String(Math.max(20, Number(el.style.zIndex) || 0));
     const snap = snapshot(el);
     const tpl = makeClone(el);
-    Object.assign(tpl.style, { position: "absolute", left: "0px", width: W + "px", height: H + "px", transform: "none", opacity: "1", visibility: "visible", transition: "none", animation: "none", margin: "0" });
+    // visibility must be "inherit" (not "visible") so that hiding a strip really hides its copy.
+    Object.assign(tpl.style, { position: "absolute", left: "0px", width: W + "px", height: H + "px", transform: "none", opacity: "1", visibility: "inherit", transition: "none", animation: "none", margin: "0" });
     tpl.hidden = false;
 
     const strips = [];
@@ -90,8 +98,8 @@ export function genie(el, target, { reverse = false, duration = 560 } = {}) {
     const travel = yEnd - r.top;
 
     const draw = (p) => {
-      const bend = ease(clamp(p / 0.42));          // the sides curve in first…
-      const slide = ease(clamp((p - 0.18) / 0.82)); // …then the window pours down into the icon
+      const bend = ease(clamp(p / 0.5));             // the sides curve in first…
+      const slide = ease(clamp((p - 0.12) / 0.88));  // …and, overlapping, the window pours into the icon
       const dy = slide * travel;
       const edges = (y) => {
         const f = bend * (0.5 - 0.5 * Math.cos(Math.PI * clamp((y - r.top) / span)));
@@ -110,12 +118,18 @@ export function genie(el, target, { reverse = false, duration = 560 } = {}) {
         const x = Lm - shift / 2;
         s.transform = `translate3d(${(x - r.left).toFixed(2)}px,${dy.toFixed(2)}px,0) skewX(${Math.atan2(shift, h).toFixed(4)}rad) scaleX(${Math.max(0.001, (Rm - Lm) / W).toFixed(4)})`;
       }
-      layer.style.opacity = String(1 - clamp((p - 0.82) / 0.18) * 0.6);
+      layer.style.opacity = String(1 - ease(clamp((p - 0.78) / 0.22)) * 0.75);
     };
 
     draw(reverse ? 1 : 0);
-    const start = performance.now();
+    // Building the strips costs a frame or two; start the clock only once they are on screen,
+    // otherwise the first visible frame would already be part-way through and look like a jump.
+    let start = null, warm = 0;
     const frame = (now) => {
+      if (start === null) {
+        if (++warm < 2) { requestAnimationFrame(frame); return; }
+        start = now;
+      }
       const t = clamp((now - start) / duration);
       draw(reverse ? 1 - t : t);
       if (t < 1) requestAnimationFrame(frame);

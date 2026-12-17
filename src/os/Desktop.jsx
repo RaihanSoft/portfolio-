@@ -4,6 +4,7 @@ import { APPS, DESK, DOCK, links, notes, projects, experience } from "../apps/me
 import { FOLDER, SVG, Svg, WALLS, avatarStyle, avatarText, iconHTML, initial, letterIconHTML } from "../lib/icons";
 import { htmlToText, openProps, shortTime, useClock } from "../lib/util";
 import { playChime, useOS } from "./OS";
+import { PhoneWidgets } from "./Widgets";
 
 /* ---------------------------------------------------------------- wallpaper */
 export function Wallpaper() {
@@ -16,6 +17,7 @@ export function Wallpaper() {
         { label: "New Finder Window", act: () => os.open("finder") },
         { sep: 1 },
         { label: "Change Wallpaper", act: os.nextWall },
+        { label: "Edit Widgets…", act: () => dispatchEvent(new Event("pos:edit-widgets")) },
         { label: os.isDark ? "Light Mode" : "Dark Mode", act: os.toggleDark },
         { sep: 1 },
         { label: "Open in Terminal", act: () => os.open("terminal") },
@@ -385,7 +387,7 @@ function Sleep() {
 /* ---------------------------------------------------------------- phone home screen */
 export function PhoneHome() {
   const os = useOS();
-  const grid = ["finder", "search", "videos", "spotify", "code", "preview", "terminal", "snake", "settings", "mail", "linkedin", "facebook"];
+  const grid = ["finder", "search", "videos", "spotify", "code", "preview", "terminal", "snake", "memory", "tictactoe", "bricks", "settings", "mail", "linkedin", "facebook"];
   const dockApps = ["notes", "photos", "messages", "safari"];
   const App = ({ id }) => (
     <button className="home-app" onClick={() => os.open(id)}>
@@ -399,6 +401,7 @@ export function PhoneHome() {
         <div className="avatar" style={avatarStyle()}>{avatarText()}</div>
         <div><b>{SITE.name}</b><small>{SITE.title}<br />{SITE.status || SITE.location}</small></div>
       </div>
+      <PhoneWidgets />
       <div className="home-grid">
         {grid.map((id) => <App key={id} id={id} />)}
         {links.filter((l) => !["linkedin", "facebook"].includes(l.name.toLowerCase())).slice(0, 4).map((l) => (

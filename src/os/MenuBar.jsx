@@ -1,8 +1,9 @@
-import { useLayoutEffect, useEffect, useRef } from "react";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import { APPS, short } from "../apps/meta";
 import { SVG, Svg, WALLS, initial } from "../lib/icons";
 import { shortTime, useClock } from "../lib/util";
 import { useOS } from "./OS";
+import { LOCK_GLYPH, NETWORKS, batteryGlyph, batteryStatus, useBattery, wifiGlyph } from "../lib/system";
 
 const MB = 28;
 const LEFT = [
@@ -94,6 +95,7 @@ export default function MenuBar() {
     const r = btn.getBoundingClientRect();
     os.setNc(false);
     if (key === "control") os.setMenu({ key, x: r.right - 320, y: MB + 4, cc: true });
+    else if (key === "wifi" || key === "battery") os.setMenu({ key, x: r.right - 290, y: MB + 4, panel: key });
     else os.setMenu({ key, x: r.left, y: MB + 2, items: getItems(key) });
   };
   const btnProps = (key) => ({
@@ -104,6 +106,8 @@ export default function MenuBar() {
   const cls = (key, extra) => ["mb-item", extra, openKey === key && "open"].filter(Boolean).join(" ");
   const appOpen = os.isPhone && os.wins.some((w) => !w.min && !w.closing);
   const p = os.prefs;
+  const batt = useBattery();
+  const pct = Math.round(batt.level * 100);
   const time = now.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", ...(p.clockSeconds ? { second: "2-digit" } : {}), hour12: !p.clock24 });
   const clock = [p.showWeekday && now.toLocaleDateString(undefined, { weekday: "short" }), p.showDate && now.toLocaleDateString(undefined, { day: "numeric", month: "short" })]
     .filter(Boolean).join(" ") + (p.showWeekday || p.showDate ? "\u2003" : "") + time;
@@ -121,8 +125,10 @@ export default function MenuBar() {
       <div className="mb-right">
         {os.focusMode && <span className="mb-icon mb-hide" title="Focus is on"><Svg html={SVG.focus} /></span>}
         {p.showBluetooth && <span className={"mb-icon mb-hide" + (p.bluetooth ? "" : " off")} title="Bluetooth"><Svg html={SVG.bt} /></span>}
-        <span className="mb-icon mb-hide mb-batt" title="Battery">{p.batteryPct && <span className="pct">100%</span>}<Svg html={SVG.battery} /></span>
-        <span className={"mb-icon" + (p.wifi ? "" : " off")} title={p.wifi ? "Wi-Fi: Connected" : "Wi-Fi: Off"}><Svg html={SVG.wifi} /></span>
+        <button className={cls("battery", "mb-icon mb-hide mb-batt")} aria-label={batt.supported ? `Battery ${pct}%` : "Battery"} title={batt.supported ? `Battery: ${pct}%` : "Battery"} {...btnProps("battery")}>
+          {p.batteryPct && batt.supported && <span className="pct">{pct}%</span>}<Svg html={batteryGlyph(batt.level, batt.charging, p.lowPower)} />
+        </button>
+        <button className={cls("wifi", "mb-icon" + (p.wifi ? "" : " off"))} aria-label={p.wifi ? `Wi-Fi: ${p.wifiNet || "Home"}` : "Wi-Fi: Off"} title={p.wifi ? `Wi-Fi: ${p.wifiNet || "Home"}` : "Wi-Fi: Off"} {...btnProps("wifi")}><Svg html={SVG.wifi} /></button>
         <button className="mb-item mb-icon" data-menu="search" aria-label="Spotlight" onClick={(e) => { e.stopPropagation(); os.setMenu(null); os.setSpot(true); }}><Svg html={SVG.search} /></button>
         <button className={cls("control", "mb-icon")} aria-label="Control Centre" {...btnProps("control")}><Svg html={SVG.cc} /></button>
         <button className="mb-item" id="clock" aria-label="Notification Centre" onClick={(e) => { e.stopPropagation(); os.setMenu(null); os.setNc(!os.nc); }}>{os.isPhone ? "" : clock}</button>
@@ -153,14 +159,75 @@ export function Menu() {
 
   if (!m) return null;
   return (
-    <div ref={ref} id="menu" className={"menu" + (m.cc ? " cc" : "")} style={{ left: 0, top: 0 }}>
-      {m.cc ? <ControlCentre /> : m.items.map((it, i) => it.sep ? <div key={i} className="sep" /> : (
+    <div ref={ref} id="menu" className={"menu" + (m.cc ? " cc" : "") + (m.panel ? " mp " + m.panel : "")} style={{ left: 0, top: 0 }}>
+      {m.cc ? <ControlCentre /> : m.panel === "wifi" ? <WifiMenu /> : m.panel === "battery" ? <BatteryMenu /> : m.items.map((it, i) => it.sep ? <div key={i} className="sep" /> : (
         <button key={i} className={"mi" + (it.disabled ? " disabled" : "")} onClick={() => { if (it.disabled) return; os.setMenu(null); it.act && it.act(); }}>
           <span>{it.check !== undefined && <span className="ck">{it.check ? "✓" : ""}</span>}{it.label}</span>
           {it.sc && <span className="sc">{it.sc}</span>}
         </button>
       ))}
     </div>
+  );
+}
+
+const MiniSwitch = ({ on, onChange, label }) => (
+  <button role="switch" aria-checked={on} aria-label={label} className={"switch" + (on ? " on" : "")} onClick={() => onChange(!on)}><span /></button>
+);
+
+/** The Wi-Fi menu: turn Wi-Fi on or off and join another network. */
+function WifiMenu() {
+  const os = useOS(), p = os.prefs;
+  const [joining, setJoining] = useState(null);
+  const current = NETWORKS.find((n) => n.name === (p.wifiNet || "Home")) || NETWORKS[0];
+  const join = (n) => {
+    setJoining(n.name);
+    setTimeout(() => { setJoining(null); os.setPref("wifiNet", n.name); os.toast("Wi-Fi", `Connected to ${n.name}`); }, 900);
+  };
+  const Net = ({ n, on }) => (
+    <button className={"mp-net" + (on ? " on" : "")} disabled={on || !!joining} onClick={() => join(n)}>
+      <span className="mp-ic"><Svg html={wifiGlyph(n.strength)} /></span>
+      <span className="mp-name">{n.name}</span>
+      {joining === n.name ? <span className="spin" /> : n.secure && <span className="mp-lock"><Svg html={LOCK_GLYPH} /></span>}
+    </button>
+  );
+  return (
+    <>
+      <div className="mp-head"><b>Wi-Fi</b><MiniSwitch on={p.wifi} label="Wi-Fi" onChange={(v) => os.setPref("wifi", v)} /></div>
+      {p.wifi ? (
+        <>
+          <div className="mp-label">Known Network</div>
+          <Net n={current} on />
+          <div className="mp-label">Other Networks</div>
+          {NETWORKS.filter((n) => n.name !== current.name).map((n) => <Net key={n.name} n={n} />)}
+        </>
+      ) : <div className="mp-note">Wi-Fi is turned off. Search, Videos and Spotify need it.</div>}
+      <div className="sep" />
+      <button className="mi" onClick={() => { os.setMenu(null); os.open("settings", "wifi"); }}><span>Wi-Fi Settings…</span></button>
+    </>
+  );
+}
+
+/** The battery menu: live level from the device, Low Power Mode and the percentage switch. */
+function BatteryMenu() {
+  const os = useOS(), p = os.prefs;
+  const b = useBattery();
+  const pct = Math.round(b.level * 100);
+  return (
+    <>
+      <div className="mp-head"><b>Battery</b>{b.supported && <span className="dim">{pct}%</span>}</div>
+      {b.supported && (
+        <>
+          <div className="mp-batt"><span className={b.charging ? "chg" : p.lowPower ? "lp" : pct <= 20 ? "low" : ""} style={{ width: pct + "%" }} /></div>
+          <div className="mp-note">Power Source: {b.charging ? "Power Adapter" : "Battery"}</div>
+        </>
+      )}
+      <div className="mp-note">{batteryStatus(b)}</div>
+      <div className="sep" />
+      <div className="mp-row"><span>Low Power Mode<small>Turns off heavy effects to save energy</small></span><MiniSwitch on={!!p.lowPower} label="Low Power Mode" onChange={(v) => os.setPref("lowPower", v)} /></div>
+      <div className="mp-row"><span>Show Percentage</span><MiniSwitch on={!!p.batteryPct} label="Show battery percentage" onChange={(v) => os.setPref("batteryPct", v)} /></div>
+      <div className="sep" />
+      <button className="mi" onClick={() => { os.setMenu(null); os.open("settings", "battery"); }}><span>Battery Settings…</span></button>
+    </>
   );
 }
 
@@ -175,7 +242,7 @@ function ControlCentre() {
     <>
       <div className="cc-row">
         <div className="cc-tile">
-          <Toggle on={os.prefs.wifi} icon={SVG.wifi} title="Wi-Fi" sub={os.prefs.wifi ? "Home" : "Off"} onClick={() => os.setPref("wifi", !os.prefs.wifi)} />
+          <Toggle on={os.prefs.wifi} icon={SVG.wifi} title="Wi-Fi" sub={os.prefs.wifi ? os.prefs.wifiNet || "Home" : "Off"} onClick={() => os.setPref("wifi", !os.prefs.wifi)} />
           <Toggle on={os.focusMode} icon={SVG.focus} title="Focus" sub={os.focusMode ? "On" : "Off"} onClick={() => os.setFocusMode(!os.focusMode)} />
         </div>
         <div className="cc-tile">

@@ -1,5 +1,5 @@
 import SITE from "../content";
-import { FOLDER, docIcon, iconHTML } from "../lib/icons";
+import { FOLDER, docIcon } from "../lib/icons";
 
 export const short = SITE.short || SITE.name || "Me";
 export const user = "guest";
@@ -33,6 +33,9 @@ export const APPS = {
   preview: { name: "Preview", title: "Resume", w: 840, h: 660 },
   terminal: { name: "Terminal", title: `${user} — -zsh — 80×24`, w: 700, h: 440, cls: "term-win" },
   snake: { name: "Snake", w: 460, h: 600 },
+  memory: { name: "Memory", w: 520, h: 600 },
+  tictactoe: { name: "Tic-Tac-Toe", w: 480, h: 600 },
+  bricks: { name: "Bricks", w: 520, h: 640 },
   settings: { name: "System Settings", w: 860, h: 580, clear: true },
   linkedin: { name: "LinkedIn", action: () => openTab(linkFor("linkedin", "https://www.linkedin.com/")) },
   facebook: { name: "Facebook", action: () => openTab(linkFor("facebook", "https://www.facebook.com/")) },
@@ -45,10 +48,13 @@ export const DOCK = [
   "videos", "spotify", "code", "preview", "terminal", "settings", "|", "linkedin", "facebook", "|", "trash",
 ];
 
+/** The games, shown together in Finder › Games and in the Games folder on the desktop. */
+export const GAMES = ["snake", "memory", "tictactoe", "bricks"];
+
 export const DESK = [
   { label: "Resume.pdf", icon: docIcon("PDF", "#ff3b30"), open: ["preview"] },
   { label: "About Me.txt", icon: docIcon("TXT", "#8e8e93"), open: ["notes", 0] },
   { label: "Projects", icon: FOLDER, open: ["photos"] },
   { label: "Experience", icon: FOLDER, open: ["finder", "experience"] },
-  { label: "Snake", icon: iconHTML("snake"), open: ["snake"] },
+  { label: "Games", icon: FOLDER, open: ["finder", "games"] },
 ];

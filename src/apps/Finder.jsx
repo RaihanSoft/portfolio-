@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { DESK, experience, notes, projects, short, user } from "./meta";
-import { FOLDER, SVG, Svg, coverBg, docIcon } from "../lib/icons";
+import { APPS, DESK, GAMES, experience, notes, projects, short, user } from "./meta";
+import { FOLDER, SVG, Svg, coverBg, docIcon, iconHTML } from "../lib/icons";
 import { openProps, useIsPhone } from "../lib/util";
 import { useOS } from "../os/OS";
 import { useBack } from "../os/Window";
@@ -10,6 +10,7 @@ const SECS = [
   { id: "projects", label: "Projects", ic: SVG.photo },
   { id: "documents", label: "Documents", ic: SVG.doc },
   { id: "desktop", label: "Desktop", ic: SVG.desk },
+  { id: "games", label: "Games", ic: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6.2 6h7.6a4 4 0 0 1 3.9 4.9l-.8 3.4a2 2 0 0 1-3.4.9L12 13.6H8l-1.5 1.6a2 2 0 0 1-3.4-.9l-.8-3.4A4 4 0 0 1 6.2 6z"/><path d="M6.5 9v2.6M5.2 10.3h2.6"/><circle cx="13.4" cy="9.6" r=".4" fill="currentColor"/><circle cx="14.6" cy="11.2" r=".4" fill="currentColor"/></svg>' },
 ];
 
 function Grid({ items }) {
@@ -81,6 +82,10 @@ export default function Finder({ arg, nonce }) {
       { label: "Resume.pdf", icon: docIcon("PDF", "#ff3b30"), open: () => os.open("preview") },
       ...notes.map((note, i) => ({ label: note.title.replace(/^\W+\s*/u, "") + ".txt", icon: docIcon("TXT", "#8e8e93"), open: () => os.open("notes", i) })),
     ]} />;
+  } else if (sec === "games") {
+    title = "Games";
+    crumbs.push(title);
+    body = <Grid key={state} items={GAMES.map((g) => ({ label: APPS[g].name, icon: iconHTML(g), open: () => os.open(g) }))} />;
   } else if (sec === "desktop") {
     title = "Desktop";
     crumbs.push(title);

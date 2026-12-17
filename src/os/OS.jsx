@@ -12,7 +12,7 @@ export const DEFAULT_PREFS = {
   accent: "#0a84ff", reduceTransparency: false,
   dockSize: 50, magnify: true, magnifyAmount: 1.75, dockAutohide: false, dockIndicators: true, desktopIcons: true,
   clock24: false, clockSeconds: false, showDate: true, showWeekday: true, batteryPct: false, showBluetooth: false,
-  wifi: true, bluetooth: true, nightShift: false, volume: 0.6, startupChime: true, winEffect: "genie",
+  wifi: true, bluetooth: true, nightShift: false, volume: 0.6, startupChime: true, winEffect: "genie", wifiNet: "Home", lowPower: false,
 };
 
 /** A soft major-chord "chime" made with Web Audio (no sound file needed). */
@@ -73,8 +73,9 @@ export function OSProvider({ children }) {
     const b = document.body.style;
     b.setProperty("--accent", prefs.accent);
     b.setProperty("--warm", prefs.nightShift ? 0.28 : 0);
-    document.body.classList.toggle("solid", prefs.reduceTransparency);
-  }, [prefs.accent, prefs.nightShift, prefs.reduceTransparency]);
+    document.body.classList.toggle("solid", prefs.reduceTransparency || prefs.lowPower);
+    document.body.classList.toggle("low-power", !!prefs.lowPower);
+  }, [prefs.accent, prefs.nightShift, prefs.reduceTransparency, prefs.lowPower]);
 
   useEffect(() => { document.body.classList.toggle("dark", isDark); }, [isDark]);
   useEffect(() => { document.body.style.setProperty("--bright", bright); }, [bright]);
