@@ -16,7 +16,7 @@ export function Wallpaper() {
       items: [
         { label: "New Finder Window", act: () => os.open("finder") },
         { sep: 1 },
-        { label: "Change Wallpaper", act: os.nextWall },
+        { label: "Change Wallpaper…", act: () => os.open("settings", "wallpaper") },
         { label: "Edit Widgets…", act: () => dispatchEvent(new Event("pos:edit-widgets")) },
         { label: os.isDark ? "Light Mode" : "Dark Mode", act: os.toggleDark },
         { sep: 1 },
