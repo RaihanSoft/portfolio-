@@ -8,7 +8,9 @@ const OSCtx = createContext(null);
 export const useOS = () => useContext(OSCtx);
 
 /** Apps that can't be uninstalled or taken out of the Dock (the system needs them). */
-export const PROTECTED = new Set(["finder", "launchpad", "settings", "trash", "about"]);
+export const PROTECTED = new Set(["finder", "launchpad", "appstore", "settings", "trash", "about"]);
+/** Apps that come from the App Store: not installed until the visitor gets them. */
+export const isStoreApp = (id) => !!APPS[id]?.store;
 /** Apps listed in Launchpad, in their default order. */
 export const LAUNCH_DEFAULT = Object.keys(APPS).filter((k) => !["launchpad", "about"].includes(k));
 
@@ -127,9 +129,17 @@ export function OSProvider({ children }) {
     const saved = store.get("apps", {});
     const known = (l) => (Array.isArray(l) ? l.filter((id) => id === "|" || APPS[id]) : null);
     const order = known(saved.order) || [];
+    let dock = known(saved.dock) || DOCK;
+    // Docks saved before the App Store existed get it next to Launchpad (once).
+    if (!saved.v && !dock.includes("appstore")) {
+      const at = dock.indexOf("launchpad");
+      dock = [...dock.slice(0, at + 1), "appstore", ...dock.slice(at + 1)];
+    }
     return {
-      removed: (known(saved.removed) || []).filter((id) => !PROTECTED.has(id)),
-      dock: known(saved.dock) || DOCK,
+      v: 2,
+      removed: (known(saved.removed) || []).filter((id) => !PROTECTED.has(id) && !isStoreApp(id)),
+      installed: (known(saved.installed) || []).filter(isStoreApp), // App Store apps the visitor got
+      dock,
       // keep a saved Launchpad order, adding any apps that are new since it was saved
       order: [...order.filter((id) => LAUNCH_DEFAULT.includes(id)), ...LAUNCH_DEFAULT.filter((id) => !order.includes(id))],
     };
@@ -144,6 +154,11 @@ export function OSProvider({ children }) {
   const [nc, setNc] = useState(false);
   const [spot, setSpot] = useState(false);
   const [toastMsg, setToastMsg] = useState(null);
+  const [notifs, setNotifs] = useState([]); // history shown in Notification Centre: { id, title, text, icon, t }
+  const [unread, setUnread] = useState(0);
+  const ncRef = useRef(false);
+  ncRef.current = nc;
+  useEffect(() => { if (nc) setUnread(0); }, [nc]);
   const [launchpad, setLaunchpad] = useState(false);
 
   /* ---------- derived */
@@ -160,6 +175,11 @@ export function OSProvider({ children }) {
     if (!app) return;
     if (appsRef.current.removed.includes(id)) {
       toast(`${app.name} isn't installed`, "Open the Trash and choose Put Back to reinstall it.", iconHTML("trash"), true);
+      return;
+    }
+    if (app.store && !appsRef.current.installed.includes(id)) {
+      toast(`${app.name} isn't installed`, "Get it from the App Store.", iconHTML("appstore"), true);
+      if (id !== "appstore") openRef.current("appstore", id);
       return;
     }
     closePanels();
@@ -195,12 +215,29 @@ export function OSProvider({ children }) {
   };
 
   /* ---------- installing, uninstalling and arranging apps */
-  const isInstalled = (id) => !!APPS[id] && !apps.removed.includes(id);
+  const isInstalled = (id) => !!APPS[id] && !apps.removed.includes(id) && (!APPS[id].store || apps.installed.includes(id));
   const dockList = tidyDock(apps.dock.filter((id) => id === "|" || isInstalled(id)));
   const launchList = apps.order.filter(isInstalled);
   const inDock = (id) => apps.dock.includes(id);
+  /** Get an app from the App Store: it shows up in Launchpad and the Dock. */
+  const install = (id) => {
+    if (!isStoreApp(id)) return reinstall(id);
+    setApps((a) => {
+      if (a.installed.includes(id)) return a;
+      const firstSep = a.dock.indexOf("|");
+      const dock = a.dock.includes(id) ? a.dock : tidyDock([...a.dock.slice(0, firstSep >= 0 ? firstSep : a.dock.length), id, ...a.dock.slice(firstSep >= 0 ? firstSep : a.dock.length)]);
+      return { ...a, installed: [...a.installed, id], dock };
+    });
+  };
   const uninstall = (id) => {
     if (PROTECTED.has(id) || !APPS[id]) return;
+    if (isStoreApp(id)) {
+      // App Store apps are simply removed; get them again from the App Store.
+      setWins((ws) => ws.filter((w) => w.id !== id));
+      setApps((a) => ({ ...a, installed: a.installed.filter((x) => x !== id), dock: tidyDock(a.dock.filter((x) => x !== id)) }));
+      toast(`${APPS[id].name} was uninstalled`, "You can get it again from the App Store.", iconHTML("appstore"), true);
+      return;
+    }
     setWins((ws) => ws.filter((w) => w.id !== id));
     setApps((a) => ({ ...a, removed: [...new Set([...a.removed, id])] }));
     toast(`${APPS[id].name} was moved to the Trash`, "Open the Trash and choose Put Back to reinstall it.", iconHTML("trash"), true);
@@ -209,7 +246,7 @@ export function OSProvider({ children }) {
     if (PROTECTED.has(id) || !APPS[id]) return;
     setAlert({
       icon: iconHTML(id), title: `Delete “${APPS[id].name}”?`,
-      text: "The app will be moved to the Trash. You can put it back from there at any time.",
+      text: isStoreApp(id) ? "The app will be uninstalled. You can get it again from the App Store." : "The app will be moved to the Trash. You can put it back from there at any time.",
       okLabel: "Delete", danger: true, ok: () => uninstall(id),
     });
   };
@@ -238,7 +275,7 @@ export function OSProvider({ children }) {
   });
   const removeFromDock = (id) => { if (!PROTECTED.has(id)) setApps((a) => ({ ...a, dock: tidyDock(a.dock.filter((x) => x !== id)) })); };
   const setLaunchOrder = (list) => setApps((a) => ({ ...a, order: [...list, ...a.order.filter((id) => !list.includes(id))] }));
-  const resetApps = () => setApps(() => ({ removed: [], dock: DOCK, order: LAUNCH_DEFAULT }));
+  const resetApps = () => setApps(() => ({ v: 2, removed: [], installed: [], dock: DOCK, order: LAUNCH_DEFAULT }));
 
   /* ---------- appearance actions */
   const setTheme = (t) => { store.set("theme", t); setThemeState(t); };
@@ -254,10 +291,20 @@ export function OSProvider({ children }) {
 
   /* ---------- feedback */
   // Focus (Do Not Disturb) silences notifications unless they answer something the visitor just did.
+  // Forced toasts are direct feedback ("Copied"); the others are notifications and are kept in Notification Centre.
   const toast = (title, text, icon, force) => {
+    if (!force) notify(title, text, icon, true);
     if (focusMode && !force) return;
     setToastMsg({ title, text, icon: icon || iconHTML("about"), n: Date.now() });
   };
+  /** Adds a notification to Notification Centre (and shows a banner unless quiet or Focus is on). */
+  const notify = (title, text, icon, quiet) => {
+    setNotifs((l) => [{ id: Date.now() + Math.random(), title, text, icon: icon || iconHTML("about"), t: Date.now() }, ...l].slice(0, 30));
+    if (!ncRef.current) setUnread((u) => u + 1);
+    if (!quiet && !focusMode) setToastMsg({ title, text, icon: icon || iconHTML("about"), n: Date.now() });
+  };
+  const clearNotifs = () => { setNotifs([]); setUnread(0); };
+  const dismissNotif = (id) => setNotifs((l) => l.filter((x) => x.id !== id));
   const copyEmail = () => {
     const done = () => toast("Copied", `${SITE.email} is on your clipboard.`, iconHTML("mail"), true);
     if (navigator.clipboard) navigator.clipboard.writeText(SITE.email).then(done, () => toast("Email", SITE.email, iconHTML("mail"), true));
@@ -317,8 +364,9 @@ export function OSProvider({ children }) {
     installAsk, setInstallAsk,
     phase, setPhase, showLock, unlock, sleep, restart,
     menu, setMenu, nc, setNc, spot, setSpot, toastMsg, setToastMsg, toast, copyEmail,
+    notifs, unread, notify, clearNotifs, dismissNotif,
     launchpad, setLaunchpad, prefs, setPref,
-    apps, isInstalled, dockList, launchList, inDock, uninstall, askUninstall, reinstall, reinstallAll,
+    apps, isInstalled, dockList, launchList, inDock, install, uninstall, askUninstall, reinstall, reinstallAll,
     setDockOrder, addToDock, removeFromDock, setLaunchOrder, resetApps, alertBox, setAlert,
   };
   return <OSCtx.Provider value={value}>{children}</OSCtx.Provider>;

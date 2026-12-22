@@ -1,5 +1,6 @@
 import SITE from "../content";
 import { FOLDER, docIcon } from "../lib/icons";
+import { STORE_APPS, STORE_ORDER } from "./store/meta";
 
 export const short = SITE.short || SITE.name || "Me";
 export const user = "guest";
@@ -21,6 +22,7 @@ const openTab = (url) => window.open(url, "_blank", "noopener");
 export const APPS = {
   finder: { name: "Finder", w: 800, h: 500, clear: true },
   launchpad: { name: "Launchpad", action: "launchpad" },
+  appstore: { name: "App Store", w: 1000, h: 660, clear: true },
   safari: { name: "Safari", w: 920, h: 620, clear: true },
   search: { name: "Search", w: 900, h: 620 },
   messages: { name: "Messages", w: 780, h: 560, clear: true },
@@ -28,7 +30,7 @@ export const APPS = {
   notes: { name: "Notes", w: 880, h: 580, clear: true },
   photos: { name: "Photos", w: 920, h: 620 },
   videos: { name: "Videos", w: 980, h: 640 },
-  spotify: { name: "Spotify", w: 440, h: 640 },
+  spotify: { name: "Spotify", w: 920, h: 640 },
   code: { name: "Code", title: "portfolio — Code", w: 1040, h: 660, cls: "code-win" },
   preview: { name: "Preview", title: "Resume", w: 840, h: 660 },
   terminal: { name: "Terminal", title: `${user} — -zsh — 80×24`, w: 700, h: 440, cls: "term-win" },
@@ -41,10 +43,12 @@ export const APPS = {
   facebook: { name: "Facebook", action: () => openTab(linkFor("facebook", "https://www.facebook.com/")) },
   trash: { name: "Trash", w: 580, h: 380 },
   about: { name: "About This Site", title: "", w: 360, h: 470, fixed: true },
+  // Apps you can get from the App Store (store: true = not installed until you get them).
+  ...Object.fromEntries(STORE_ORDER.map((id) => [id, { ...STORE_APPS[id], store: true }])),
 };
 
 export const DOCK = [
-  "finder", "launchpad", "safari", "search", "messages", "mail", "notes", "photos",
+  "finder", "launchpad", "appstore", "safari", "search", "messages", "mail", "notes", "photos",
   "videos", "spotify", "code", "preview", "terminal", "settings", "|", "linkedin", "facebook", "|", "trash",
 ];
 

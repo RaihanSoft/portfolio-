@@ -1,6 +1,7 @@
 import SITE from "../content";
 import { esc } from "./util";
 import { GAME_ICONS } from "../apps/games/icons";
+import { STORE_ICONS } from "../apps/store/icons";
 
 /** Renders an SVG/HTML string without adding a layout box. */
 export const Svg = ({ html }) => <span className="svgw" dangerouslySetInnerHTML={{ __html: html }} />;
@@ -52,7 +53,9 @@ const ICONS = {
   linkedin: { bg: "linear-gradient(160deg,#1a7ad8,#0a58a8)", svg: '<svg viewBox="0 0 24 24"><text x="12" y="17" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="13.5" fill="#fff">in</text></svg>' },
   facebook: { bg: "linear-gradient(160deg,#2f8cff,#1360d9)", svg: '<svg viewBox="0 0 24 24"><text x="13" y="20" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-weight="800" font-size="19" fill="#fff">f</text></svg>' },
   about: { bg: "linear-gradient(135deg,#0a84ff,#5e5ce6)", letter: true },
+  appstore: { bg: "linear-gradient(180deg,#1ec8ff,#0a6cff)", svg: '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round"><path d="M13.4 4.6L6.6 16.4M10.6 4.6l3.2 5.6M15.4 13l2.1 3.6M4.8 13.4h8.4M15.6 13.4h3.6M6.6 16.4l-1.1 1.9"/></svg>' },
   ...GAME_ICONS,
+  ...STORE_ICONS,
 };
 
 const short = SITE.short || SITE.name || "Me";

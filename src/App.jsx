@@ -3,7 +3,7 @@ import MenuBar, { Menu } from "./os/MenuBar";
 import Window from "./os/Window";
 import { DesktopWidgets } from "./os/Widgets";
 import InstallPrompt from "./os/InstallPrompt";
-import { Alert, DesktopIcons, Dock, NotificationCentre, Overlays, Spotlight, Toast, Wallpaper } from "./os/Desktop";
+import { Alert, DesktopIcons, Dock, NotificationCentre, Overlays, SidePeek, Spotlight, Toast, Wallpaper } from "./os/Desktop";
 import { Launchpad } from "./os/Launchpad";
 import { PhoneHome } from "./os/PhoneHome";
 
@@ -25,6 +25,7 @@ function Computer() {
       <Alert />
       <Menu />
       <NotificationCentre />
+      <SidePeek />
       <Spotlight />
       <Toast />
       <Overlays />

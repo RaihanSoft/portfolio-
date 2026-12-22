@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import SITE from "../content";
 import { short } from "./meta";
-import { SVG, Svg, avatarStyle, avatarText } from "../lib/icons";
-import { esc } from "../lib/util";
-import { useBack } from "../os/Window";
+import { SVG, Svg, avatarStyle, avatarText, iconHTML } from "../lib/icons";
+import { esc, htmlToText } from "../lib/util";
+import { useOS } from "../os/OS";
+import { useBack, useWin } from "../os/Window";
 
 let uid = 0;
 const faq = SITE.faq || [];
@@ -16,6 +17,12 @@ export default function Messages() {
   const queue = useRef(Promise.resolve());
   const alive = useRef(true);
   const started = useRef(false);
+  const os = useOS();
+  const win = useWin();
+  const live = useRef({ os, win });
+  live.current = { os, win };
+  // Replies that arrive while Messages isn't the front window show up as notifications.
+  const isHidden = () => { const { os: o, win: w } = live.current; const me = o.wins.find((x) => x.id === "messages"); return !w.active || !me || me.min; };
 
   useBack("Home", () => false);
 
@@ -27,6 +34,7 @@ export default function Messages() {
       setMsgs((m) => [...m, { id: tid, who: "typing" }]);
       setTimeout(() => {
         if (alive.current) setMsgs((m) => [...m.filter((x) => x.id !== tid), { id: ++uid, who: "them", html }]);
+        if (alive.current && isHidden()) live.current.os.notify(short, htmlToText(html).slice(0, 120) || "New message", iconHTML("messages"));
         done();
       }, delay);
     }));

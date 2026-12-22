@@ -5,6 +5,59 @@ import { FOLDER, ITEM_COLORS, SVG, Svg, WALLS, folderIcon, avatarStyle, avatarTe
 import { htmlToText, isRealRightClick, notePress, openProps, shortTime, store, useClock } from "../lib/util";
 import { PROTECTED, playChime, useOS } from "./OS";
 import { PhoneWidgets } from "./Widgets";
+import { media, useNowPlaying } from "../lib/media";
+
+const PLAY = '<svg viewBox="0 0 20 20"><path d="M6 4l10 6-10 6z" fill="currentColor"/></svg>';
+const PAUSE = '<svg viewBox="0 0 20 20"><path d="M5.5 4h3v12h-3zM11.5 4h3v12h-3z" fill="currentColor"/></svg>';
+const NEXT = '<svg viewBox="0 0 20 20"><path d="M4 4l8 6-8 6zM13 4h2.5v12H13z" fill="currentColor"/></svg>';
+const PREV = '<svg viewBox="0 0 20 20"><path d="M16 4l-8 6 8 6zM4.5 4H7v12H4.5z" fill="currentColor"/></svg>';
+const BELL = '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M10 2.8a4.6 4.6 0 0 0-4.6 4.6v3.1L4 13.3h12l-1.4-2.8V7.4A4.6 4.6 0 0 0 10 2.8z"/><path d="M8.2 15.6a1.9 1.9 0 0 0 3.6 0" stroke-linecap="round"/></svg>';
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "now" : m < 60 ? m + "m ago" : Math.round(m / 60) + "h ago"; };
+
+/** "Now Playing" card for a media app: art, title, and play/pause/next that work while the app is minimised. */
+function NowPlayingCard({ m, os }) {
+  return (
+    <div className="widget np-card">
+      <h4>Now Playing · {APPS[m.app]?.name}</h4>
+      <div className="np-row">
+        <button className="np-art" style={m.art ? { backgroundImage: `url("${m.art}")` } : undefined} onClick={() => { os.setNc(false); os.open(m.app); }} aria-label={`Open ${APPS[m.app]?.name}`}
+          dangerouslySetInnerHTML={{ __html: m.art ? "" : iconHTML(m.app) }} />
+        <div className="np-t"><b>{m.title}</b><small>{m.sub}</small></div>
+      </div>
+      <div className="np-ctl">
+        {media.has(m.app, "prev") && <button aria-label="Previous" onClick={() => media.run(m.app, "prev")}><Svg html={PREV} /></button>}
+        <button className="big" aria-label={m.playing ? "Pause" : "Play"} onClick={() => media.run(m.app, "toggle")}><Svg html={m.playing ? PAUSE : PLAY} /></button>
+        {media.has(m.app, "next") && <button aria-label="Next" onClick={() => media.run(m.app, "next")}><Svg html={NEXT} /></button>}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * A tab on the right edge of the screen. It appears while music or a video keeps playing in a
+ * minimised window, or when there are notifications you haven't seen; click it for Notification Centre.
+ */
+export function SidePeek() {
+  const os = useOS();
+  const now = useNowPlaying();
+  if (os.phase !== "desk" || os.nc || os.isPhone) return null;
+  const hiddenApp = (id) => { const w = os.wins.find((x) => x.id === id && !x.closing); return !w || w.min; };
+  const m = Object.values(now).find((x) => x.playing && hiddenApp(x.app));
+  if (!m && !os.unread) return null;
+  return (
+    <div className="np-peek widget" role="button" tabIndex={0} aria-label="Open Notification Centre"
+      onClick={() => os.setNc(true)} onKeyDown={(e) => e.key === "Enter" && os.setNc(true)}>
+      {m ? (
+        <>
+          <span className="np-mini-art" style={m.art ? { backgroundImage: `url("${m.art}")` } : undefined} dangerouslySetInnerHTML={{ __html: m.art ? "" : iconHTML(m.app) }} />
+          <span className="np-peek-t"><b>{m.title}</b><small>{APPS[m.app]?.name}</small></span>
+          <span className="np-eq" aria-hidden="true"><i /><i /><i /></span>
+        </>
+      ) : <span className="np-bell"><Svg html={BELL} /></span>}
+      {os.unread > 0 && <span className="np-badge">{os.unread}</span>}
+    </div>
+  );
+}
 
 /* ---------------------------------------------------------------- wallpaper */
 export function Wallpaper() {
@@ -554,9 +607,10 @@ export function Alert() {
 export function NotificationCentre() {
   const os = useOS();
   const ref = useRef(null);
+  const now = useNowPlaying();
   useEffect(() => {
     if (!os.nc) return;
-    const f = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest("#clock")) os.setNc(false); };
+    const f = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest("#clock, .np-peek")) os.setNc(false); };
     document.addEventListener("pointerdown", f);
     return () => document.removeEventListener("pointerdown", f);
   }, [os.nc]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -569,6 +623,20 @@ export function NotificationCentre() {
 
   return (
     <aside id="nc" className="nc" ref={ref}>
+      {Object.values(now).map((m) => <NowPlayingCard key={m.app} m={m} os={os} />)}
+      {os.notifs.length > 0 && (
+        <div className="nc-list">
+          <div className="nc-list-h"><b>Notifications</b><button onClick={os.clearNotifs}>Clear All</button></div>
+          {os.notifs.map((n) => (
+            <div key={n.id} className="widget nc-note">
+              <span className="ti" dangerouslySetInnerHTML={{ __html: n.icon }} />
+              <div><b>{n.title}</b><small>{n.text}</small></div>
+              <time>{ago(n.t)}</time>
+              <button className="nc-x" aria-label="Dismiss" onClick={() => os.dismissNotif(n.id)}><Svg html={SVG.x} /></button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="widget"><h4>{d.toLocaleDateString(undefined, { weekday: "long" })}</h4><div className="w-big">{d.toLocaleDateString(undefined, { day: "numeric", month: "long" })}</div></div>
       <div className="widget">
         <h4>{d.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h4>

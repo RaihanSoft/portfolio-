@@ -13,6 +13,8 @@ import { Search, Spotify, Videos } from "./Web";
 import Memory from "./games/Memory";
 import TicTacToe from "./games/TicTacToe";
 import Bricks from "./games/Bricks";
+import AppStore from "./AppStore";
+import { STORE_COMPONENTS } from "./store";
 
 /** Which React component draws each app's window (names and sizes live in meta.js). */
 export const APP_COMPONENTS = {
@@ -34,4 +36,6 @@ export const APP_COMPONENTS = {
   settings: Settings,
   trash: Trash,
   about: AboutSite,
+  appstore: AppStore,
+  ...STORE_COMPONENTS,
 };
